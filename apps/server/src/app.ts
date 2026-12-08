@@ -1,16 +1,24 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { cors } from 'hono/cors';
+import type { z } from 'zod';
 import {
+  CreateCityJobRequestSchema,
+  CreateDistrictJobRequestSchema,
   HexPatchSchema,
   ImportCityRequestSchema,
+  RerollSpecRequestSchema,
+  RollSpecRequestSchema,
   RollbackRequestSchema,
   SavePointRequestSchema,
+  SubmitResultRequestSchema,
 } from '@dnd/shared';
+import { type Failure, createGeneration } from './generation';
 import type { Repo } from './repo';
 
 const STATUS = { not_found: 404, conflict: 409, pruned: 410 } as const;
 
 export function createApp(repo: Repo) {
+  const gen = createGeneration(repo);
   const app = new Hono();
   app.use('/api/*', cors());
 
@@ -66,6 +74,68 @@ export function createApp(repo: Repo) {
     const result = await repo.importCity(ids(c).worldId, parsed.data.parentHexId, parsed.data.city);
     if (typeof result === 'object') return c.json({ error: result.error }, 422);
     return c.json({ mapId: result }, 201);
+  });
+
+  // ---- Offline generation: roll a spec, get a prompt job, submit the model's JSON ----
+
+  /** Parses a JSON body, or returns the 400 response to send. */
+  const readBody = async <S extends z.ZodTypeAny>(
+    c: Context,
+    schema: S,
+  ): Promise<{ data: z.infer<S> } | { response: Response }> => {
+    const parsed = schema.safeParse(await c.req.json().catch(() => null));
+    return parsed.success
+      ? { data: parsed.data }
+      : { response: c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400) };
+  };
+  const failure = (c: Context, f: Failure) =>
+    c.json({ error: f.error, ...(f.issues ? { issues: f.issues } : {}) }, f.status);
+
+  world.post('/generate/city/spec', async (c) => {
+    const body = await readBody(c, RollSpecRequestSchema);
+    if ('response' in body) return body.response;
+    const res = await gen.rollSpec(ids(c).worldId, body.data);
+    return res.ok ? c.json({ spec: res.spec }) : failure(c, res);
+  });
+
+  world.post('/generate/city/spec/reroll', async (c) => {
+    const body = await readBody(c, RerollSpecRequestSchema);
+    if ('response' in body) return body.response;
+    return c.json({ spec: gen.rerollSpec(body.data).spec });
+  });
+
+  world.post('/jobs/city', async (c) => {
+    const body = await readBody(c, CreateCityJobRequestSchema);
+    if ('response' in body) return body.response;
+    const res = await gen.createCityJob(ids(c).worldId, body.data);
+    return res.ok ? c.json(res, 201) : failure(c, res);
+  });
+
+  world.post('/jobs/district', async (c) => {
+    const body = await readBody(c, CreateDistrictJobRequestSchema);
+    if ('response' in body) return body.response;
+    const res = await gen.createDistrictJob(ids(c).worldId, body.data);
+    return res.ok ? c.json(res, 201) : failure(c, res);
+  });
+
+  world.get('/jobs', async (c) => c.json(await repo.listJobs(ids(c).worldId)));
+
+  world.get('/jobs/:id', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const job = await repo.getJob(worldId, id);
+    if (!job) return c.json({ error: 'Job not found' }, 404);
+    const { params: _params, result: _result, ...dto } = job;
+    return c.json(dto);
+  });
+
+  world.post('/jobs/:id/result', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const body = await readBody(c, SubmitResultRequestSchema);
+    if ('response' in body) return body.response;
+    const res = await gen.submitResult(worldId, id, body.data);
+    return res.ok ? c.json({ mapId: res.mapId }, 201) : failure(c, res);
   });
 
   // ---- Version history ----

@@ -1,7 +1,15 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   type CityImport,
+  type CityOverviewImport,
+  type CitySpec,
   type Crumb,
+  type DistrictImport,
+  type GeneratedCell,
+  type JobDetailDto,
+  type JobDto,
+  type JobKind,
+  type JobStatus,
   type HexDto,
   type HexPatch,
   type MapDetailDto,
@@ -11,11 +19,23 @@ import {
   type Poi,
   type Terrain,
   PoiSchema,
+  cellToAxial,
   rectangleGrid,
 } from '@dnd/shared';
 import type { Db } from './db/db';
 import { type Tracker, createHistory } from './history';
-import { type HexRow, type NewHexRow, type MapRow, entities, hexes, maps, worlds } from './models';
+import {
+  type GenerationJobRow,
+  type HexRow,
+  type NewHexRow,
+  type MapRow,
+  entities,
+  generationJobs,
+  hexes,
+  maps,
+  storySeeds,
+  worlds,
+} from './models';
 
 const toMapDto = (m: MapRow): MapDto => ({
   id: m.id,
@@ -26,6 +46,26 @@ const toMapDto = (m: MapRow): MapDto => ({
   summary: m.summary,
   parentHexId: m.parentHexId,
 });
+
+const toJobDto = (j: GenerationJobRow): JobDto => ({
+  id: j.id,
+  kind: j.kind as JobKind,
+  status: j.status as JobStatus,
+  hexId: j.hexId,
+  parentJobId: j.parentJobId,
+  promptVersion: j.promptVersion,
+  createdAt: j.createdAt,
+});
+
+/** A job with its stored params and raw result, for the generation service. */
+export interface JobRecord extends JobDetailDto {
+  params: Record<string, unknown>;
+  result: string | null;
+}
+
+/** Offset cells (what models write) to the axial hexes `createMap` takes. */
+const cellsToHexes = (cells: readonly GeneratedCell[]): CityImport['hexes'] =>
+  cells.map(({ col, row, ...rest }) => ({ ...rest, ...cellToAxial({ col, row }) }));
 
 function toHexDto(h: HexRow, entityData: string | null): HexDto {
   let poi: Poi | null = null;
@@ -159,6 +199,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     /** Terrain for hexes not listed in `hexes`. */
     fillTerrain: Terrain;
     hexes?: CityImport['hexes'];
+    /** JSON `CitySpec`, stored on city maps so later passes can reuse it. */
+    spec?: string;
   }
 
   /** Writes a map, its hexes and POI entities, and links the parent hex, all via `t`. */
@@ -171,6 +213,7 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
       height: args.height,
       summary: args.summary ?? '',
       parentHexId: args.parentHexId ?? null,
+      spec: args.spec ?? null,
     });
 
     const overrides = new Map((args.hexes ?? []).map((h) => [`${h.q},${h.r}`, h]));
@@ -277,6 +320,182 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     return (await getHexDto(worldId, id))!;
   }
 
+  // ---- Generation jobs (infrastructure: not part of the undo history) ----
+
+  async function createJob(
+    worldId: number,
+    args: {
+      kind: JobKind;
+      hexId: number | null;
+      parentJobId?: number | null;
+      params: unknown;
+      prompt: string;
+      promptVersion: string;
+    },
+  ): Promise<JobDto> {
+    const [row] = await db
+      .insert(generationJobs)
+      .values({
+        worldId,
+        kind: args.kind,
+        hexId: args.hexId,
+        parentJobId: args.parentJobId ?? null,
+        params: JSON.stringify(args.params),
+        prompt: args.prompt,
+        promptVersion: args.promptVersion,
+      })
+      .returning();
+    return toJobDto(row!);
+  }
+
+  async function getJob(worldId: number, id: number): Promise<JobRecord | null> {
+    const row = (
+      await db
+        .select()
+        .from(generationJobs)
+        .where(and(eq(generationJobs.id, id), eq(generationJobs.worldId, worldId)))
+        .limit(1)
+    )[0];
+    if (!row) return null;
+    return {
+      ...toJobDto(row),
+      prompt: row.prompt,
+      params: JSON.parse(row.params) as Record<string, unknown>,
+      result: row.result,
+    };
+  }
+
+  async function listJobs(worldId: number, limit = 50): Promise<JobDto[]> {
+    const rows = await db
+      .select()
+      .from(generationJobs)
+      .where(eq(generationJobs.worldId, worldId))
+      .orderBy(desc(generationJobs.id))
+      .limit(limit);
+    return rows.map(toJobDto);
+  }
+
+  async function markJobImported(
+    worldId: number,
+    id: number,
+    resultText: string,
+    paramsPatch: Record<string, unknown>,
+  ) {
+    const job = await getJob(worldId, id);
+    if (!job) return;
+    await db
+      .update(generationJobs)
+      .set({
+        status: 'imported',
+        result: resultText,
+        params: JSON.stringify({ ...job.params, ...paramsPatch }),
+      })
+      .where(eq(generationJobs.id, id));
+  }
+
+  async function getSeedTexts(worldId: number, ids: number[]) {
+    if (ids.length === 0) return [];
+    return db
+      .select({ title: storySeeds.title, text: storySeeds.text })
+      .from(storySeeds)
+      .where(and(eq(storySeeds.worldId, worldId), inArray(storySeeds.id, ids)));
+  }
+
+  /** The hex at an offset cell of a map, if any. */
+  async function findHexByCell(
+    worldId: number,
+    mapId: number,
+    cell: { col: number; row: number },
+  ): Promise<HexRow | undefined> {
+    const { q, r } = cellToAxial(cell);
+    return (
+      await db
+        .select({ hex: hexes })
+        .from(hexes)
+        .innerJoin(maps, eq(maps.id, hexes.mapId))
+        .where(
+          and(eq(hexes.mapId, mapId), eq(hexes.q, q), eq(hexes.r, r), eq(maps.worldId, worldId)),
+        )
+        .limit(1)
+    )[0]?.hex;
+  }
+
+  /** Pass 1: attach a generated city overview to `hexId`, storing the spec on the new map. */
+  async function importCityOverview(
+    worldId: number,
+    hexId: number,
+    spec: CitySpec,
+    overview: CityOverviewImport,
+  ): Promise<number | { error: string }> {
+    const parent = await getHexRow(worldId, hexId);
+    if (!parent) return { error: `Hex ${hexId} not found` };
+    if (parent.childMapId != null) return { error: 'Hex already has a child map' };
+
+    const wanted = spec.districts.map((d) => d.name);
+    const got = overview.districts.map((d) => d.name);
+    const missing = wanted.filter((n) => !got.includes(n));
+    const extra = got.filter((n) => !wanted.includes(n));
+    if (missing.length > 0 || extra.length > 0) {
+      const parts = [
+        missing.length > 0 ? `missing ${missing.join(', ')}` : '',
+        extra.length > 0 ? `unexpected ${extra.join(', ')}` : '',
+      ].filter(Boolean);
+      return { error: `Districts don't match the spec: ${parts.join('; ')}` };
+    }
+
+    // Anchors are what the DM taps to enter a district, so make sure they're visible and named.
+    const cells = [...overview.hexes];
+    for (const d of overview.districts) {
+      const at = cells.findIndex((c) => c.col === d.anchor.col && c.row === d.anchor.row);
+      if (at === -1) {
+        cells.push({ ...d.anchor, terrain: 'street', label: d.name, notes: d.summary });
+      } else {
+        const cell = cells[at]!;
+        cells[at] = { ...cell, label: cell.label ?? d.name, notes: cell.notes ?? d.summary };
+      }
+    }
+
+    const { result } = await history.mutate(worldId, `Generate city: ${spec.name}`, (t) =>
+      createMapIn(t, worldId, {
+        name: spec.name,
+        kind: 'city',
+        width: overview.width,
+        height: overview.height,
+        summary: overview.summary,
+        parentHexId: hexId,
+        fillTerrain: 'street',
+        hexes: cellsToHexes(cells),
+        spec: JSON.stringify(spec),
+      }),
+    );
+    return result;
+  }
+
+  /** Pass 2: attach a generated district interior to its anchor hex on the city map. */
+  async function importDistrict(
+    worldId: number,
+    anchorHexId: number,
+    name: string,
+    district: DistrictImport,
+  ): Promise<number | { error: string }> {
+    const anchor = await getHexRow(worldId, anchorHexId);
+    if (!anchor) return { error: `Hex ${anchorHexId} not found` };
+    if (anchor.childMapId != null) return { error: 'Hex already has a child map' };
+    const { result } = await history.mutate(worldId, `Generate district: ${name}`, (t) =>
+      createMapIn(t, worldId, {
+        name,
+        kind: 'district',
+        width: district.width,
+        height: district.height,
+        summary: district.summary,
+        parentHexId: anchorHexId,
+        fillTerrain: 'street',
+        hexes: cellsToHexes(district.hexes),
+      }),
+    );
+    return result;
+  }
+
   return {
     listWorlds,
     createWorld,
@@ -285,6 +504,15 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     getMapDetail,
     createMap,
     importCity,
+    importCityOverview,
+    importDistrict,
+    createJob,
+    getJob,
+    listJobs,
+    markJobImported,
+    getSeedTexts,
+    findHexByCell,
+    getHexDto,
     patchHex,
     hasAnyWorld: async () => (await listWorlds()).length > 0,
     history: {

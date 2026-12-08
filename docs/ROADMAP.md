@@ -33,7 +33,8 @@ Author pins as many fields as they like (name, hook, affluence, districts, relic
 - [x] Phase 0: worlds, world-scoped repo, per-world version history (undo, rollback, save points, newest 20 kept), optimistic concurrency `rev`
 - [x] Phase 1: `CitySpec` schema and seeded roller with reroll (`packages/shared`)
 - [x] Phase 2: prompt templates and builder, overview/district output schemas, spec-storage columns
-- [ ] Phase 3: import both passes through `repo.mutate` (one undoable version each), check overview districts match the spec, job endpoints (roll spec, create job, submit result)
+- [x] Phase 3: import both passes through `repo.mutate` (one undoable version each), check overview districts match the spec, job endpoints (roll spec, create job, submit result)
+- [ ] Keep each overview cell's `district` membership (currently dropped on import; the raw result is kept on the job). Needs a `hexes.district` column and a migration.
 - [ ] Phase 4: in-app UI in the hex inspector: "Quick town" button, "Plan city…" form with pin/reroll/lock, copy-prompt and paste-result
 - [ ] Phase 5: per-district generation from the overview, with the city's reputation carried into each district prompt
 - [ ] Tune prompt size targets (cells and POIs per grid) after running a few real generations
