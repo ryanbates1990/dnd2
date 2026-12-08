@@ -24,6 +24,22 @@ Personal DnD hex-crawler. TypeScript npm-workspaces monorepo.
 
 - Prettier: single quotes, 100 cols. Keep the DM-only fields (`dmNotes`, `poi.secret`) hidden in player view.
 
+## Generated / do-not-edit files
+
+Never hand-edit these. Change the source and regenerate (or reinstall) instead.
+
+| Location                                                         | Produced by            | How to change it                                                                                                                                      |
+| ---------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/drizzle/*.sql`                                      | `drizzle-kit generate` | Edit a model in `apps/server/src/models/`, then `npm run db:generate -w @dnd/server`. Never edit or delete a migration that has already been applied. |
+| `apps/server/drizzle/meta/` (`_journal.json`, `*_snapshot.json`) | `drizzle-kit generate` | Same as above. Hand edits corrupt migration history.                                                                                                  |
+| `package-lock.json`                                              | `npm install`          | Change `package.json`, then run `npm install`.                                                                                                        |
+| `node_modules/`                                                  | `npm install`          | Reinstall.                                                                                                                                            |
+| `data/` (the SQLite DB and its `-wal`/`-shm` files)              | the server at runtime  | Use the app, `db:migrate`, or Drizzle Studio. Don't write to it directly. Delete only to reset the seed data.                                         |
+| `generated/` (planned: skill prompts and results)                | generation skills      | Re-run the skill.                                                                                                                                     |
+| `dist/`                                                          | build output           | Rebuild.                                                                                                                                              |
+
+All of these except `drizzle/` and `package-lock.json` are gitignored.
+
 ## Permissions
 
 - never run git operations, I will manage that myself
