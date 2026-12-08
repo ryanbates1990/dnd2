@@ -6,6 +6,8 @@ import { SpecEditor } from './SpecEditor';
 
 interface Props {
   hex: HexDto;
+  /** Other hexes of the same map that make up the city's footprint. */
+  extraHexIds?: number[];
   client: GenerationClient;
   /** Called with the new city map's id after a successful import. */
   onImported: (mapId: number) => void;
@@ -23,7 +25,7 @@ const ROLLABLE = CITY_SPEC_KEYS.filter((k) => k !== 'storySeedIds');
  * Generate a city on a hex. "Quick town" rolls everything and goes straight to the prompt;
  * "Plan city…" lets the DM pin and reroll fields first.
  */
-export function CityGenerator({ hex, client, onImported }: Props) {
+export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Props) {
   const [stage, setStage] = useState<Stage>({ name: 'idle' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,14 +44,14 @@ export function CityGenerator({ hex, client, onImported }: Props) {
 
   const makePrompt = (spec: CitySpec) =>
     run(async () => {
-      const job = await client.createCityJob({ hexId: hex.id, spec });
+      const job = await client.createCityJob({ hexId: hex.id, extraHexIds, spec });
       setStage({ name: 'prompt', spec, job });
     });
 
   const quick = () =>
     run(async () => {
       const spec = await client.rollSpec({ hexId: hex.id });
-      const job = await client.createCityJob({ hexId: hex.id, spec });
+      const job = await client.createCityJob({ hexId: hex.id, extraHexIds, spec });
       setStage({ name: 'prompt', spec, job });
     });
 
@@ -63,6 +65,10 @@ export function CityGenerator({ hex, client, onImported }: Props) {
     return (
       <section className="generator">
         <h3>Generate a city here</h3>
+        <p className="muted">
+          Footprint: {extraHexIds.length + 1} hex{extraHexIds.length > 0 ? 'es' : ''}. Shift-click
+          neighbouring hexes to make it bigger.
+        </p>
         <div className="row">
           <button onClick={quick} disabled={busy}>
             Quick town

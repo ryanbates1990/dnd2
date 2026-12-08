@@ -8,11 +8,23 @@ import { DistrictPanel } from './components/DistrictPanel';
 import { HexGrid } from './components/HexGrid';
 import { HexInspector } from './components/HexInspector';
 import { HistoryPanel } from './components/HistoryPanel';
+import { resolveEnterTarget } from './navigation';
 import { useUi } from './store';
 
 export function App() {
   const qc = useQueryClient();
-  const { mapId, selectedHexId, playerView, setMap, selectHex, setPlayerView } = useUi();
+  const {
+    mapId,
+    selectedHexId,
+    pickedHexIds,
+    playerView,
+    showFog,
+    setMap,
+    selectHex,
+    togglePick,
+    setPlayerView,
+    setShowFog,
+  } = useUi();
 
   const [showHistory, setShowHistory] = useState(false);
 
@@ -47,7 +59,7 @@ export function App() {
   const history = useQuery({ queryKey: ['history'], queryFn: api.history, enabled: showHistory });
   // After a revert the current map may no longer exist, so go back to the root and refetch all.
   const reverted = () => {
-    useUi.setState({ mapId: null, selectedHexId: null });
+    useUi.setState({ mapId: null, selectedHexId: null, pickedHexIds: [] });
     void qc.invalidateQueries();
   };
   const undo = useMutation({ mutationFn: api.undo, onSuccess: reverted });
@@ -68,11 +80,29 @@ export function App() {
 
   const { hexes, breadcrumbs, map: info } = map.data;
   const selected: HexDto | null = hexes.find((h) => h.id === selectedHexId) ?? null;
-  const enter = (h: HexDto) => h.childMapId != null && setMap(h.childMapId);
-  // Cities go on hexes of the world or a region, and only the DM generates.
+  const enter = async (h: HexDto) => {
+    if (h.childMapId == null) {
+      // An unexplored world hex gets an empty region on demand (DM only).
+      if (info.kind !== 'world' || playerView) return;
+      const { mapId: regionId } = await api.createRegion(h.id);
+      void qc.invalidateQueries();
+      return setMap(regionId);
+    }
+    const target = await resolveEnterTarget(h, (id) =>
+      qc.fetchQuery({ queryKey: ['map', id], queryFn: () => api.getMap(id) }),
+    );
+    if (target != null) setMap(target);
+  };
+  // Cities go on hexes of a region (one or several), and only the DM generates.
+  const footprintIds = [...new Set([selectedHexId, ...pickedHexIds])].filter(
+    (id): id is number => id != null,
+  );
+  const footprint = footprintIds
+    .map((id) => hexes.find((h) => h.id === id))
+    .filter((h): h is HexDto => h != null);
   const canGenerate =
     selected != null &&
-    selected.childMapId == null &&
+    footprint.every((h) => h.childMapId == null) &&
     !playerView &&
     (info.kind === 'world' || info.kind === 'region');
   const imported = (newMapId: number) => {
@@ -92,6 +122,16 @@ export function App() {
           />
           Player view
         </label>
+        {!playerView && (
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={showFog}
+              onChange={(e) => setShowFog(e.target.checked)}
+            />
+            Show fog
+          </label>
+        )}
         <button onClick={() => setShowHistory((v) => !v)}>History</button>
       </header>
       <main>
@@ -101,8 +141,12 @@ export function App() {
             hexes={hexes}
             selectedId={selectedHexId}
             playerView={playerView}
+            mapKind={info.kind}
+            showFog={showFog}
+            pickedIds={pickedHexIds}
+            onTogglePick={playerView ? undefined : togglePick}
             onSelect={selectHex}
-            onEnter={enter}
+            onEnter={(h) => void enter(h)}
           />
         </section>
         {showHistory ? (
@@ -117,7 +161,7 @@ export function App() {
             hex={selected}
             playerView={playerView}
             onPatch={(id, p) => patch.mutate({ id, patch: p })}
-            onEnter={enter}
+            onEnter={(h) => void enter(h)}
           >
             {districts.data && (
               <DistrictPanel
@@ -130,7 +174,13 @@ export function App() {
               />
             )}
             {canGenerate && (
-              <CityGenerator key={selected.id} hex={selected} client={api} onImported={imported} />
+              <CityGenerator
+                key={footprintIds.join(',')}
+                hex={selected}
+                extraHexIds={footprintIds.filter((id) => id !== selected.id)}
+                client={api}
+                onImported={imported}
+              />
             )}
           </HexInspector>
         )}

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { makeHex } from '../test/fixtures';
@@ -54,6 +54,91 @@ describe('HexGrid', () => {
     const hiddenPolygon = container.querySelectorAll('polygon')[1]!;
     await userEvent.click(hiddenPolygon);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  describe('on a region map', () => {
+    const child = { id: 9, name: 'Saltmere', kind: 'city' as const, districtCount: 3 };
+    const region = [
+      makeHex({ id: 1, q: 0, r: 0 }),
+      makeHex({ id: 2, q: 1, r: 0, childMapId: 9, child }),
+      makeHex({ id: 3, q: 2, r: 0, childMapId: 9, child }),
+    ];
+
+    it('colours a footprint as one area with a single label', () => {
+      const { container } = setup({ hexes: region, mapKind: 'region' });
+      const fills = [...container.querySelectorAll('polygon')].map((p) => p.getAttribute('fill'));
+      expect(fills[1]).toBe(fills[2]);
+      expect(fills[0]).not.toBe(fills[1]);
+      expect(screen.getAllByText('Saltmere')).toHaveLength(1);
+    });
+
+    it('highlights every hex of the footprint on hover', async () => {
+      const { container } = setup({ hexes: region, mapKind: 'region' });
+      await userEvent.hover(container.querySelectorAll('.hex')[1]!);
+      expect(container.querySelectorAll('.hex.group-hover')).toHaveLength(2);
+    });
+
+    it('enters the whole footprint on a single click of any member', async () => {
+      const { container, onEnter, onSelect } = setup({ hexes: region, mapKind: 'region' });
+      await userEvent.click(container.querySelectorAll('polygon')[2]!);
+      expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ childMapId: 9 }));
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('selects plain terrain, and shift-click picks it for a bigger footprint', async () => {
+      const onTogglePick = vi.fn();
+      const { container, onSelect } = setup({ hexes: region, mapKind: 'region', onTogglePick });
+      const plain = container.querySelectorAll('polygon')[0]!;
+      await userEvent.click(plain);
+      expect(onSelect).toHaveBeenCalledWith(1);
+      fireEvent.click(plain, { shiftKey: true });
+      expect(onTogglePick).toHaveBeenCalledWith(1);
+    });
+  });
+
+  it('groups city hexes by district and enters via the generated anchor', async () => {
+    const city = [
+      makeHex({ id: 1, q: 0, r: 0, district: 'Docks' }),
+      makeHex({ id: 2, q: 1, r: 0, district: 'Docks', childMapId: 5 }),
+      makeHex({ id: 3, q: 2, r: 0, district: 'Market' }),
+    ];
+    const { container, onEnter, onSelect } = setup({ hexes: city, mapKind: 'city' });
+    await userEvent.click(container.querySelectorAll('polygon')[0]!);
+    expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
+    // An ungenerated district can't be entered yet; it is selected so it can be generated.
+    await userEvent.click(container.querySelectorAll('polygon')[2]!);
+    expect(onSelect).toHaveBeenCalledWith(3);
+  });
+
+  it('shows city dots on the world map, and enters any world hex', async () => {
+    const world = [
+      makeHex({
+        id: 1,
+        cities: [{ id: 4, name: 'Brindlemark', dx: 0, dy: 0 }],
+        childMapId: 8,
+      }),
+    ];
+    const { container, onEnter } = setup({ hexes: world, mapKind: 'world' });
+    expect(screen.getByText('Brindlemark')).toBeInTheDocument();
+    await userEvent.click(container.querySelector('polygon')!);
+    expect(onEnter).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the DM hide fog entirely, but not the players', () => {
+    const { container, rerender } = setup({ showFog: false });
+    const fill = () => container.querySelectorAll('polygon')[1]!.getAttribute('fill');
+    expect(fill()).not.toBe('#3a3a46');
+    rerender(
+      <HexGrid
+        hexes={hexes}
+        selectedId={null}
+        playerView
+        showFog={false}
+        onSelect={vi.fn()}
+        onEnter={vi.fn()}
+      />,
+    );
+    expect(fill()).toBe('#15151b');
   });
 
   it('enters a hex with a child map on double-click, and ignores others', async () => {

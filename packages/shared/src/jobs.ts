@@ -25,6 +25,8 @@ export const RerollSpecRequestSchema = z.object({
 
 export const CreateCityJobRequestSchema = z.object({
   hexId: z.number().int(),
+  /** Further hexes of the same parent map that make up the city's footprint. */
+  extraHexIds: z.array(z.number().int()).optional(),
   spec: CitySpecSchema,
 });
 

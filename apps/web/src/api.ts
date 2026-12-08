@@ -77,7 +77,8 @@ export const api = {
     (await post<{ spec: CitySpec }>('/generate/city/spec', req)).spec,
   rerollSpec: async (req: { spec: CitySpec; keys: CitySpecKey[]; seed?: number }) =>
     (await post<{ spec: CitySpec }>('/generate/city/spec/reroll', req)).spec,
-  createCityJob: (req: { hexId: number; spec: CitySpec }) =>
+  createRegion: (hexId: number) => post<{ mapId: number }>(`/hexes/${hexId}/region`),
+  createCityJob: (req: { hexId: number; extraHexIds?: number[]; spec: CitySpec }) =>
     post<CityJobResponse>('/jobs/city', req),
   submitResult: (jobId: number, text: string) =>
     post<{ mapId: number }>(`/jobs/${jobId}/result`, { text }),

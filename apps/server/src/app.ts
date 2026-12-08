@@ -77,11 +77,25 @@ export function createApp(repo: Repo) {
     return c.json(result);
   });
 
+  /** Entering an unexplored world hex creates its (empty) region map; idempotent. */
+  world.post('/hexes/:id/region', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const result = await repo.createRegion(worldId, id);
+    if (typeof result === 'object') return c.json({ error: result.error }, 404);
+    return c.json({ mapId: result }, 201);
+  });
+
   /** Import a generated city (output of a generation skill) under a hex. */
   world.post('/import/city', async (c) => {
     const parsed = ImportCityRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid city', issues: parsed.error.issues }, 400);
-    const result = await repo.importCity(ids(c).worldId, parsed.data.parentHexId, parsed.data.city);
+    const result = await repo.importCity(
+      ids(c).worldId,
+      parsed.data.parentHexId,
+      parsed.data.city,
+      parsed.data.extraHexIds,
+    );
     if (typeof result === 'object') return c.json({ error: result.error }, 422);
     return c.json({ mapId: result }, 201);
   });

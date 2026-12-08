@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   type CityImport,
+  type CityMarkerDto,
   type CityOverviewImport,
   type CitySpec,
   type Crumb,
+  type HexChildDto,
   type DistrictImport,
   type GeneratedCell,
   type JobDetailDto,
@@ -18,9 +20,14 @@ import {
   type WorldDto,
   type Poi,
   type Terrain,
+  CitySpecSchema,
   PoiSchema,
+  assignDistricts,
   cellToAxial,
+  groupBy,
+  isConnected,
   rectangleGrid,
+  relativeCentroid,
 } from '@dnd/shared';
 import type { Db } from './db/db';
 import { type Tracker, createHistory } from './history';
@@ -67,7 +74,11 @@ export interface JobRecord extends JobDetailDto {
 const cellsToHexes = (cells: readonly GeneratedCell[]): CityImport['hexes'] =>
   cells.map(({ col, row, ...rest }) => ({ ...rest, ...cellToAxial({ col, row }) }));
 
-function toHexDto(h: HexRow, entityData: string | null): HexDto {
+function toHexDto(
+  h: HexRow,
+  entityData: string | null,
+  extras: { child?: HexChildDto | null; cities?: CityMarkerDto[] } = {},
+): HexDto {
   let poi: Poi | null = null;
   if (entityData) {
     const parsed = PoiSchema.safeParse(JSON.parse(entityData));
@@ -85,9 +96,22 @@ function toHexDto(h: HexRow, entityData: string | null): HexDto {
     notes: h.notes,
     dmNotes: h.dmNotes,
     childMapId: h.childMapId,
+    district: h.district,
+    child: extras.child ?? null,
+    ...(extras.cities && extras.cities.length > 0 ? { cities: extras.cities } : {}),
     poi,
   };
 }
+
+const districtCountOf = (spec: string | null): number | null => {
+  if (!spec) return null;
+  try {
+    const parsed = CitySpecSchema.safeParse(JSON.parse(spec));
+    return parsed.success ? parsed.data.districts.length : null;
+  } catch {
+    return null;
+  }
+};
 
 export interface RepoOptions {
   /** How many unpinned versions of each world to keep. */
@@ -182,11 +206,109 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
       .leftJoin(entities, eq(entities.id, hexes.entityId))
       .where(eq(hexes.mapId, mapId))
       .orderBy(asc(hexes.r), asc(hexes.q));
+
+    const childIds = [...new Set(rows.map((r) => r.hex.childMapId).filter((v) => v != null))];
+    const childRows =
+      childIds.length > 0
+        ? await db
+            .select()
+            .from(maps)
+            .where(and(eq(maps.worldId, worldId), inArray(maps.id, childIds)))
+        : [];
+    const children = new Map<number, HexChildDto>(
+      childRows.map((m) => [
+        m.id,
+        {
+          id: m.id,
+          name: m.name,
+          kind: m.kind,
+          districtCount: m.kind === 'city' ? districtCountOf(m.spec) : null,
+        },
+      ]),
+    );
+
+    // World map: for each region hex, mark the cities inside it (centred on their footprint).
+    const markers = new Map<number, CityMarkerDto[]>();
+    if (map.kind === 'world') {
+      for (const { hex } of rows) {
+        const child = hex.childMapId == null ? undefined : children.get(hex.childMapId);
+        if (!child) continue;
+        if (child.kind === 'city') {
+          markers.set(hex.id, [{ id: child.id, name: child.name, dx: 0, dy: 0 }]);
+        } else if (child.kind === 'region') {
+          markers.set(hex.id, await cityMarkers(worldId, child.id));
+        }
+      }
+    }
+
     return {
       map: toMapDto(map),
-      hexes: rows.map((r) => toHexDto(r.hex, r.data)),
+      hexes: rows.map((r) =>
+        toHexDto(r.hex, r.data, {
+          child: r.hex.childMapId == null ? null : (children.get(r.hex.childMapId) ?? null),
+          cities: markers.get(r.hex.id),
+        }),
+      ),
       breadcrumbs: await breadcrumbs(worldId, mapId),
     };
+  }
+
+  /** Cities placed on a region map, positioned by the centre of their footprint. */
+  async function cityMarkers(worldId: number, regionMapId: number): Promise<CityMarkerDto[]> {
+    const regionHexes = await db
+      .select({ q: hexes.q, r: hexes.r, childMapId: hexes.childMapId, district: hexes.district })
+      .from(hexes)
+      .where(eq(hexes.mapId, regionMapId));
+    const groups = groupBy(regionHexes, 'region');
+    const ids = [...groups.keys()].map((k) => Number(k.slice(2)));
+    if (ids.length === 0) return [];
+    const cityMaps = await db
+      .select({ id: maps.id, name: maps.name })
+      .from(maps)
+      .where(and(eq(maps.worldId, worldId), eq(maps.kind, 'city'), inArray(maps.id, ids)));
+    return cityMaps.map((m) => ({
+      id: m.id,
+      name: m.name,
+      ...relativeCentroid(groups.get(`m:${m.id}`)!, regionHexes),
+    }));
+  }
+
+  /**
+   * Validates a set of hexes meant to form one footprint: all on the same map, none already
+   * entered, and edge-connected. The first id is the canonical (parent) hex.
+   */
+  async function resolveFootprint(
+    worldId: number,
+    hexIds: number[],
+  ): Promise<HexRow[] | { error: string }> {
+    const unique = [...new Set(hexIds)];
+    const rows: HexRow[] = [];
+    for (const id of unique) {
+      const row = await getHexRow(worldId, id);
+      if (!row) return { error: `Hex ${id} not found` };
+      if (row.childMapId != null) return { error: 'Hex already has a child map' };
+      rows.push(row);
+    }
+    if (rows.some((r) => r.mapId !== rows[0]!.mapId)) {
+      return { error: 'All footprint hexes must be on the same map' };
+    }
+    if (!isConnected(rows)) return { error: 'Footprint hexes must be connected' };
+    return rows;
+  }
+
+  /** Creates the empty region map under a world hex, or returns the one it already has. */
+  async function createRegion(worldId: number, hexId: number): Promise<number | { error: string }> {
+    const hex = await getHexRow(worldId, hexId);
+    if (!hex) return { error: `Hex ${hexId} not found` };
+    if (hex.childMapId != null) return hex.childMapId;
+    return createMap(worldId, {
+      name: hex.label ?? `Region ${hex.q},${hex.r}`,
+      kind: 'region',
+      width: 16,
+      height: 12,
+      parentHexId: hexId,
+      fillTerrain: hex.terrain === 'water' ? 'water' : 'plains',
+    });
   }
 
   interface CreateMapArgs {
@@ -196,6 +318,10 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     height: number;
     summary?: string;
     parentHexId?: number | null;
+    /** Further parent hexes that open this same map (a multi-hex footprint). */
+    extraParentHexIds?: number[];
+    /** City maps: district of each cell, keyed `q,r`. */
+    districtOf?: Map<string, string>;
     /** Terrain for hexes not listed in `hexes`. */
     fillTerrain: Terrain;
     hexes?: CityImport['hexes'];
@@ -238,12 +364,13 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
         label: o?.label ?? null,
         notes: o?.notes ?? '',
         dmNotes: o?.dmNotes ?? '',
+        district: args.districtOf?.get(`${q},${r}`) ?? null,
         entityId,
       });
     }
     await t.insertMany('hexes', rows);
-    if (args.parentHexId != null) {
-      await t.update('hexes', args.parentHexId, { childMapId: map.id });
+    for (const id of [args.parentHexId, ...(args.extraParentHexIds ?? [])]) {
+      if (id != null) await t.update('hexes', id, { childMapId: map.id });
     }
     return map.id;
   }
@@ -260,10 +387,10 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     worldId: number,
     parentHexId: number,
     city: CityImport,
+    extraHexIds: number[] = [],
   ): Promise<number | { error: string }> {
-    const parent = await getHexRow(worldId, parentHexId);
-    if (!parent) return { error: `Hex ${parentHexId} not found` };
-    if (parent.childMapId != null) return { error: 'Hex already has a child map' };
+    const footprint = await resolveFootprint(worldId, [parentHexId, ...extraHexIds]);
+    if ('error' in footprint) return footprint;
     const bounds = new Set(rectangleGrid(city.width, city.height).map((h) => `${h.q},${h.r}`));
     const outside = city.hexes.find((h) => !bounds.has(`${h.q},${h.r}`));
     if (outside) {
@@ -279,6 +406,7 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
         height: city.height,
         summary: city.summary,
         parentHexId,
+        extraParentHexIds: extraHexIds,
         fillTerrain: 'street',
         hexes: city.hexes,
       }),
@@ -452,10 +580,10 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     hexId: number,
     spec: CitySpec,
     overview: CityOverviewImport,
+    extraHexIds: number[] = [],
   ): Promise<number | { error: string }> {
-    const parent = await getHexRow(worldId, hexId);
-    if (!parent) return { error: `Hex ${hexId} not found` };
-    if (parent.childMapId != null) return { error: 'Hex already has a child map' };
+    const footprint = await resolveFootprint(worldId, [hexId, ...extraHexIds]);
+    if ('error' in footprint) return footprint;
 
     const wanted = spec.districts.map((d) => d.name);
     const got = overview.districts.map((d) => d.name);
@@ -481,6 +609,15 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
       }
     }
 
+    // Every cell joins a district (listed cells and anchors first, the rest by proximity), so
+    // districts can be drawn and entered as areas.
+    const districtOf = assignDistricts(rectangleGrid(overview.width, overview.height), [
+      ...overview.districts.map((d) => ({ cell: cellToAxial(d.anchor), district: d.name })),
+      ...overview.hexes.flatMap((h) =>
+        h.district ? [{ cell: cellToAxial(h), district: h.district }] : [],
+      ),
+    ]);
+
     const { result } = await history.mutate(worldId, `Generate city: ${spec.name}`, (t) =>
       createMapIn(t, worldId, {
         name: spec.name,
@@ -489,6 +626,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
         height: overview.height,
         summary: overview.summary,
         parentHexId: hexId,
+        extraParentHexIds: extraHexIds,
+        districtOf,
         fillTerrain: 'street',
         hexes: cellsToHexes(cells),
         spec: JSON.stringify(spec),
@@ -528,6 +667,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     worldExists,
     rootMapId,
     getMapDetail,
+    resolveFootprint,
+    createRegion,
     createMap,
     importCity,
     importCityOverview,

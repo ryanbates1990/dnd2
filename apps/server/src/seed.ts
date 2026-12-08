@@ -36,7 +36,7 @@ export async function seedIfEmpty(repo: Repo) {
   }
   const cityHex = offsetToAxial(5, 3);
   const idx = hexes.findIndex((h) => h.q === cityHex.q && h.r === cityHex.r);
-  hexes[idx] = { ...cityHex, terrain: 'plains', label: 'Brindlemark', notes: 'River-port town.' };
+  hexes[idx] = { ...cityHex, terrain: 'plains', label: 'Brindle Vale', notes: 'River valley.' };
 
   const mapId = await repo.createMap(worldId, {
     name: 'The Known World',
@@ -53,10 +53,25 @@ export async function seedIfEmpty(repo: Repo) {
   const city = CityImportSchema.parse(
     JSON.parse(readFileSync(resolve(here, '../fixtures/sample-city.json'), 'utf8')),
   );
-  const result = await repo.importCity(worldId, parent.id, city);
+  const regionId = await repo.createRegion(worldId, parent.id);
+  if (typeof regionId === 'object') throw new Error(`Seed region failed: ${regionId.error}`);
+
+  // The sample town sprawls over two neighbouring hexes of the region.
+  const region = (await repo.getMapDetail(worldId, regionId))!;
+  const at = (col: number, row: number) => {
+    const { q, r } = offsetToAxial(col, row);
+    return region.hexes.find((h) => h.q === q && h.r === r)!;
+  };
+  const footprint = [at(7, 5), at(8, 5)];
+  const result = await repo.importCity(
+    worldId,
+    footprint[0]!.id,
+    city,
+    footprint.slice(1).map((h) => h.id),
+  );
   if (typeof result === 'object') throw new Error(`Seed city import failed: ${result.error}`);
 
-  // Start with the city hex and its surroundings revealed.
-  await repo.patchHex(worldId, parent.id, { revealed: true });
-  console.log('[seed] created world map and sample city');
+  // Players start knowing the home region and the town.
+  for (const h of [parent, ...footprint]) await repo.patchHex(worldId, h.id, { revealed: true });
+  console.log('[seed] created world map, region and sample city');
 }

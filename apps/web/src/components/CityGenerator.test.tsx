@@ -43,7 +43,7 @@ describe('CityGenerator', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quick town' }));
 
     expect(client.rollSpec).toHaveBeenCalledWith({ hexId: 12 });
-    expect(client.createCityJob).toHaveBeenCalledWith({ hexId: 12, spec: s });
+    expect(client.createCityJob).toHaveBeenCalledWith({ hexId: 12, extraHexIds: [], spec: s });
     expect(await screen.findByLabelText('Prompt')).toHaveValue('THE PROMPT');
 
     await userEvent.type(screen.getByLabelText('Model result'), 'reply');
@@ -64,6 +64,7 @@ describe('CityGenerator', () => {
 
     expect(client.createCityJob).toHaveBeenCalledWith({
       hexId: 12,
+      extraHexIds: [],
       spec: expect.objectContaining({ name: 'Saltmere', pinned: ['name'], size: s.size }),
     });
     expect(await screen.findByLabelText('Prompt')).toBeInTheDocument();

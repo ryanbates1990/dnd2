@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type CitySpec, rollCitySpec } from '@dnd/shared';
+import { type CitySpec, axialDistance, rollCitySpec } from '@dnd/shared';
 import { createApp } from './app';
 import { openDb } from './db/db';
 import { createRepo } from './repo';
@@ -141,6 +141,49 @@ describe('city overview jobs', () => {
     const seq = (await repo.history.list(worldId))[0]!.seq;
     expect(await repo.history.undo(worldId, seq)).toMatchObject({ ok: true });
     expect(await repo.getMapDetail(worldId, city.map.id)).toBeNull();
+  });
+
+  it('puts every city hex in a district, and opens one city from several hexes', async () => {
+    const { call, root, repo, worldId } = await setup();
+    const s = spec();
+    const free = root.hexes.filter((h) => h.childMapId == null);
+    const a = free[0]!;
+    const b = free.find((h) => h.id !== a.id && axialDistance(h, a) === 1)!;
+
+    const created = await call('POST', '/jobs/city', {
+      hexId: a.id,
+      extraHexIds: [b.id],
+      spec: s,
+    });
+    expect(created.status).toBe(201);
+    const submitted = await call('POST', `/jobs/${created.body.job.id}/result`, {
+      result: overviewFor(s),
+    });
+    expect(submitted.status).toBe(201);
+
+    // Both world hexes now open the same city.
+    const after = (await repo.getMapDetail(worldId, (await repo.rootMapId(worldId))!))!;
+    const opened = after.hexes.filter((h) => h.childMapId === submitted.body.mapId);
+    expect(opened.map((h) => h.id).sort()).toEqual([a.id, b.id].sort());
+    expect(opened[0]!.child).toMatchObject({ name: 'Saltmere', kind: 'city', districtCount: 2 });
+
+    const city = (await repo.getMapDetail(worldId, submitted.body.mapId))!;
+    const names = s.districts.map((d) => d.name);
+    expect(city.hexes.every((h) => h.district && names.includes(h.district))).toBe(true);
+    // The far end of the grid belongs to the district anchored nearest to it.
+    expect(new Set(city.hexes.map((h) => h.district))).toEqual(new Set(names));
+  });
+
+  it('refuses a footprint that is not connected', async () => {
+    const { call, root } = await setup();
+    const free = root.hexes.filter((h) => h.childMapId == null);
+    const far = free.find((h) => axialDistance(h, free[0]!) > 2)!;
+    const res = await call('POST', '/jobs/city', {
+      hexId: free[0]!.id,
+      extraHexIds: [far.id],
+      spec: spec(),
+    });
+    expect(res.status).toBe(422);
   });
 
   it('accepts pasted model text with fences, and refuses a second import', async () => {

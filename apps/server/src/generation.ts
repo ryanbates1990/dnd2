@@ -63,11 +63,16 @@ export function createGeneration(repo: Repo) {
     /** Pass 1 job: the prompt for the city overview. */
     async createCityJob(
       worldId: number,
-      req: { hexId: number; spec: CitySpec },
+      req: { hexId: number; extraHexIds?: number[]; spec: CitySpec },
     ): Promise<Outcome<{ job: JobDto; prompt: string; width: number; height: number }>> {
       const hex = await repo.getHexDto(worldId, req.hexId);
       if (!hex) return fail(404, `Hex ${req.hexId} not found`);
       if (hex.childMapId != null) return fail(409, 'Hex already has a child map');
+      const extraHexIds = req.extraHexIds ?? [];
+      if (extraHexIds.length > 0) {
+        const footprint = await repo.resolveFootprint(worldId, [req.hexId, ...extraHexIds]);
+        if ('error' in footprint) return fail(422, footprint.error);
+      }
 
       const built = buildCityOverviewPrompt(req.spec, {
         seeds: await repo.getSeedTexts(worldId, req.spec.storySeedIds),
@@ -76,7 +81,7 @@ export function createGeneration(repo: Repo) {
       const job = await repo.createJob(worldId, {
         kind: 'city_overview',
         hexId: hex.id,
-        params: { spec: req.spec },
+        params: { spec: req.spec, extraHexIds },
         prompt: built.prompt,
         promptVersion: built.version,
       });
@@ -181,7 +186,10 @@ export function createGeneration(repo: Repo) {
       if (job.kind === 'city_overview') {
         const parsed = CityOverviewImportSchema.safeParse(value);
         if (!parsed.success) return fail(422, 'Invalid city overview', parsed.error.issues);
-        const mapId = await repo.importCityOverview(worldId, job.hexId, spec, parsed.data);
+        const extra = Array.isArray(job.params.extraHexIds)
+          ? job.params.extraHexIds.map(Number)
+          : [];
+        const mapId = await repo.importCityOverview(worldId, job.hexId, spec, parsed.data, extra);
         if (typeof mapId === 'object') return fail(422, mapId.error);
         await repo.markJobImported(worldId, job.id, stored, { mapId });
         return { ok: true, mapId };

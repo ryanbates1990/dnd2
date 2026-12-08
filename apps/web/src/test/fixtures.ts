@@ -13,6 +13,8 @@ export function makeHex(overrides: Partial<HexDto> = {}): HexDto {
     notes: '',
     dmNotes: '',
     childMapId: null,
+    district: null,
+    child: null,
     poi: null,
     ...overrides,
   };

@@ -81,6 +81,8 @@ export type CityImport = z.infer<typeof CityImportSchema>;
 
 export const ImportCityRequestSchema = z.object({
   parentHexId: z.number().int(),
+  /** Further hexes of the same map that make up a multi-hex footprint. */
+  extraHexIds: z.array(z.number().int()).optional(),
   city: CityImportSchema,
 });
 export type ImportCityRequest = z.infer<typeof ImportCityRequestSchema>;
@@ -132,7 +134,29 @@ export interface HexDto {
   notes: string;
   dmNotes: string;
   childMapId: number | null;
+  /** Which district of a city map this hex belongs to (city maps only). */
+  district: string | null;
+  /** Summary of the map this hex drills into; hexes of one footprint share the same child. */
+  child: HexChildDto | null;
+  /** World-map hexes only: cities found in this hex's region, for dots and labels. */
+  cities?: CityMarkerDto[];
   poi: Poi | null;
+}
+
+export interface HexChildDto {
+  id: number;
+  name: string;
+  kind: MapKind;
+  /** Number of districts in a city (from its spec); 1 means "enter straight into the district". */
+  districtCount: number | null;
+}
+
+export interface CityMarkerDto {
+  id: number;
+  name: string;
+  /** Position inside the hex, -1..1 of its extent. */
+  dx: number;
+  dy: number;
 }
 
 export interface MapDto {

@@ -1,6 +1,18 @@
-import { axialToPixel, hexCorners, type HexDto, type Terrain } from '@dnd/shared';
+import { useMemo, useState } from 'react';
+import {
+  axialToPixel,
+  centroid,
+  groupBy,
+  groupColor,
+  groupKey,
+  hexCorners,
+  isLeafKind,
+  type HexDto,
+  type MapKind,
+  type Terrain,
+} from '@dnd/shared';
 
-const SIZE = 36;
+const DEFAULT_SIZE = 36;
 
 export const TERRAIN_COLORS: Record<Terrain, string> = {
   plains: '#a8c66c',
@@ -35,15 +47,71 @@ interface Props {
   playerView: boolean;
   onSelect: (id: number) => void;
   onEnter: (hex: HexDto) => void;
+  /** Which level this is. Only `district` maps are explored hex by hex; the rest are scale aids. */
+  mapKind?: MapKind;
+  /** Whether the DM sees fog of war. Player view always does. */
+  showFog?: boolean;
+  /** Circumradius of one hex in SVG units; the world map uses bigger hexes so labels fit. */
+  hexSize?: number;
+  /** Extra hexes picked (shift-click) to form a multi-hex footprint. */
+  pickedIds?: number[];
+  onTogglePick?: (id: number) => void;
 }
 
-export function HexGrid({ hexes, selectedId, playerView, onSelect, onEnter }: Props) {
-  const cells = hexes.map((h) => ({ h, c: axialToPixel(h, SIZE) }));
-  const pad = SIZE * 1.2;
+export function HexGrid({
+  hexes,
+  selectedId,
+  playerView,
+  onSelect,
+  onEnter,
+  mapKind = 'district',
+  showFog = true,
+  hexSize,
+  pickedIds = [],
+  onTogglePick,
+}: Props) {
+  const size = hexSize ?? (mapKind === 'world' ? 48 : DEFAULT_SIZE);
+  const leaf = isLeafKind(mapKind);
+  const [hoverKey, setHoverKey] = useState<string | null>(null);
+
+  const cells = useMemo(() => hexes.map((h) => ({ h, c: axialToPixel(h, size) })), [hexes, size]);
+  // Region and city maps draw their footprints as coloured areas; world hexes stay terrain.
+  const useGroups = mapKind === 'region' || mapKind === 'city';
+  const groups = useMemo(
+    () => (useGroups ? groupBy(hexes, mapKind) : new Map<string, HexDto[]>()),
+    [hexes, mapKind, useGroups],
+  );
+
+  const pad = size * 1.2;
   const minX = Math.min(...cells.map((x) => x.c.x)) - pad;
   const maxX = Math.max(...cells.map((x) => x.c.x)) + pad;
   const minY = Math.min(...cells.map((x) => x.c.y)) - pad;
   const maxY = Math.max(...cells.map((x) => x.c.y)) + pad;
+
+  const isHidden = (h: HexDto) => playerView && !h.revealed;
+
+  const click = (h: HexDto, shift: boolean) => {
+    if (isHidden(h)) return;
+    if (leaf) return onSelect(h.id);
+    const key = useGroups ? groupKey(h, mapKind) : null;
+    if (shift && onTogglePick && !key) return onTogglePick(h.id);
+    if (mapKind === 'world') return onEnter(h);
+    if (key) {
+      const members: HexDto[] = groups.get(key) ?? [h];
+      // The member that opens the footprint; a district that isn't generated yet has none.
+      const entry = members.find((m) => m.childMapId != null);
+      return entry ? onEnter(entry) : onSelect(members[0]!.id);
+    }
+    onSelect(h.id);
+  };
+
+  const groupLabels = [...groups.entries()]
+    .filter(([, members]) => !members.every(isHidden))
+    .map(([key, members]) => {
+      const mid = axialToPixel(centroid(members), size);
+      const name = key.startsWith('d:') ? key.slice(2) : (members[0]!.child?.name ?? key);
+      return { key, mid, name };
+    });
 
   return (
     <svg
@@ -53,33 +121,69 @@ export function HexGrid({ hexes, selectedId, playerView, onSelect, onEnter }: Pr
       aria-label="Hex map"
     >
       {cells.map(({ h, c }) => {
-        const fogged = !h.revealed;
+        const fogged = !h.revealed && (playerView || showFog);
         const hidden = fogged && playerView;
-        const points = hexCorners(c, SIZE - 1)
+        const key = useGroups ? groupKey(h, mapKind) : null;
+        const hovered = key != null && key === hoverKey;
+        const picked = pickedIds.includes(h.id);
+        const points = hexCorners(c, key ? size : size - 1)
           .map((p) => `${p.x},${p.y}`)
           .join(' ');
-        const fill = hidden ? '#15151b' : fogged ? '#3a3a46' : TERRAIN_COLORS[h.terrain];
+        const base = key ? groupColor(key, hovered ? 58 : 42) : TERRAIN_COLORS[h.terrain];
+        const fill = hidden ? '#15151b' : fogged ? '#3a3a46' : base;
+        const showMarkers = !hidden && h.cities && h.cities.length > 0;
         return (
           <g
             key={h.id}
-            className={`hex${h.id === selectedId ? ' selected' : ''}`}
-            onClick={() => !hidden && onSelect(h.id)}
-            onDoubleClick={() => !hidden && h.childMapId != null && onEnter(h)}
+            className={`hex${h.id === selectedId ? ' selected' : ''}${hovered ? ' group-hover' : ''}${picked ? ' picked' : ''}`}
+            onClick={(e) => click(h, e.shiftKey)}
+            onDoubleClick={() => leaf && !hidden && h.childMapId != null && onEnter(h)}
+            onMouseEnter={() => setHoverKey(key)}
+            onMouseLeave={() => setHoverKey(null)}
             style={{ cursor: hidden ? 'default' : 'pointer' }}
           >
-            <polygon points={points} fill={fill} opacity={fogged && !hidden ? 0.85 : 1} />
+            <polygon
+              points={points}
+              fill={fill}
+              style={
+                hovered && !fogged
+                  ? { stroke: '#fff', strokeWidth: 2.5 }
+                  : key && !fogged && h.id !== selectedId
+                    ? { stroke: fill, strokeWidth: 1 }
+                    : undefined
+              }
+              opacity={fogged && !hidden ? 0.85 : 1}
+            />
             {!hidden && h.poi && (
               <text x={c.x} y={c.y + 6} textAnchor="middle" fontSize={18}>
                 {POI_ICON[h.poi.kind] ?? '•'}
               </text>
             )}
-            {!hidden && h.childMapId != null && (
-              <circle cx={c.x + SIZE * 0.5} cy={c.y - SIZE * 0.45} r={5} className="enter-dot" />
+            {leaf && !hidden && h.childMapId != null && (
+              <circle cx={c.x + size * 0.5} cy={c.y - size * 0.45} r={5} className="enter-dot" />
             )}
-            {!hidden && h.label && (
+            {showMarkers &&
+              h.cities!.map((city) => (
+                <g key={city.id} className="city-marker">
+                  <circle
+                    cx={c.x + city.dx * size * 0.45}
+                    cy={c.y + city.dy * size * 0.4}
+                    r={3.5}
+                  />
+                  <text
+                    x={c.x + city.dx * size * 0.45}
+                    y={c.y + city.dy * size * 0.4 + 11}
+                    textAnchor="middle"
+                    fontSize={8}
+                  >
+                    {city.name}
+                  </text>
+                </g>
+              ))}
+            {!hidden && h.label && !key && (
               <text
                 x={c.x}
-                y={c.y + SIZE * 0.8}
+                y={c.y + size * 0.8}
                 textAnchor="middle"
                 fontSize={9}
                 className={`hex-label${fogged ? ' fogged' : ''}`}
@@ -90,6 +194,18 @@ export function HexGrid({ hexes, selectedId, playerView, onSelect, onEnter }: Pr
           </g>
         );
       })}
+      {groupLabels.map(({ key, mid, name }) => (
+        <text
+          key={key}
+          x={mid.x}
+          y={mid.y + 3}
+          textAnchor="middle"
+          fontSize={11}
+          className="group-label"
+        >
+          {name}
+        </text>
+      ))}
     </svg>
   );
 }

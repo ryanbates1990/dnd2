@@ -53,6 +53,31 @@ main {
   stroke: #ffd24a;
   stroke-width: 3;
 }
+.hex.picked polygon {
+  stroke: #ffd24a;
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+}
+.group-label {
+  fill: #fff;
+  font-weight: 700;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #000a;
+  stroke-width: 3px;
+}
+.city-marker circle {
+  fill: #ffd24a;
+  stroke: #111;
+  stroke-width: 1;
+}
+.city-marker text {
+  fill: #fff;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #000b;
+  stroke-width: 2.5px;
+}
 .hex-label {
   fill: #111;
   font-weight: 600;

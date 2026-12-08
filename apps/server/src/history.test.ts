@@ -29,7 +29,11 @@ describe('history', () => {
   it('records the seed as versions', async () => {
     const { repo, worldId } = await setup();
     const labels = (await repo.history.list(worldId)).map((c) => c.label);
-    expect(labels).toEqual(['Import city: Brindlemark', 'Create map: The Known World']);
+    expect(labels).toEqual([
+      'Import city: Brindlemark',
+      'Create map: Brindle Vale',
+      'Create map: The Known World',
+    ]);
   });
 
   it('undoes and redoes a city import as one step', async () => {
