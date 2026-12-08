@@ -13,7 +13,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
     "db:generate": "npm run db:generate -w @dnd/server",
-    "db:migrate": "npm run db:migrate -w @dnd/server"
+    "db:migrate": "npm run db:migrate -w @dnd/server",
+    "test:watch": "vitest"
   },
   "devDependencies": {
     "concurrently": "^9.0.0",

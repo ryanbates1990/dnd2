@@ -5,7 +5,7 @@ Personal DnD hex-crawler. TypeScript npm-workspaces monorepo.
 ## Commands
 
 - `npm run dev` — server (tsx watch, :3001) + web (Vite, :5173)
-- `npm test` — Vitest (hex math, API tests with in-memory SQLite)
+- `npm test` — Vitest, run as three projects: `packages/shared` and `apps/server` (node; hex math, API tests with in-memory SQLite) and `apps/web` (jsdom + Testing Library component tests). `npm run test:watch` for watch mode.
 - `npm run typecheck` — tsc in every workspace
 - `npm run db:generate -w @dnd/server` — generate a SQL migration after editing the schema
 - `npm run db:migrate` — apply pending migrations without starting the server (the server also does this on start)
