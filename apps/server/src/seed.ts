@@ -1,21 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CityImportSchema, type Terrain, offsetToAxial } from '@dnd/shared';
+import { CityImportSchema, type Terrain, mulberry32, offsetToAxial } from '@dnd/shared';
 import type { Repo } from './repo';
 
 const here = dirname(fileURLToPath(import.meta.url));
-
-/** Tiny deterministic PRNG so the seeded world is the same every time. */
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const WORLD_TERRAINS: Terrain[] = [
   'plains',

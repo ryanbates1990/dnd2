@@ -1,2 +1,5 @@
+export * from './city-roll';
+export * from './city-spec';
 export * from './hex';
+export * from './rng';
 export * from './schemas';
