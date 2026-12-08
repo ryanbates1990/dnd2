@@ -29,7 +29,7 @@ Design implications:
 - `packages/shared` is consumed as TS source (no build step). All API shapes and import schemas are Zod there; change them there first.
 - Maps nest: `hexes.child_map_id` → `maps`, `maps.parent_hex_id` → `hexes`. Coordinates are axial (q, r), pointy-top; rectangular maps use odd-r offset via `rectangleGrid`.
 - DB: Drizzle ORM over libsql (SQLite file). Tables live one-per-file in `apps/server/src/models/` (exported from `models/index.ts`); all queries go through `apps/server/src/repo.ts` (async).
-- Migrations: edit a model in `models/` → `npm run db:generate -w @dnd/server` → review/commit the SQL in `apps/server/drizzle/`. They apply automatically on server start (`openDb`). Never hand-edit shipped migrations. Drizzle has no down migrations: to undo a change, edit the schema and generate a new migration that reverses it (back up `data/dnd.db` first if it matters).
+- Migrations: edit a model in `models/` → `npm run db:generate -w @dnd/server` → review/commit the SQL in `apps/server/migrations/`. They apply automatically on server start (`openDb`). Never hand-edit shipped migrations. Drizzle has no down migrations: to undo a change, edit the schema and generate a new migration that reverses it (back up `data/dnd.db` first if it matters).
 - Content generation is deliberately **offline**: skills/prompts produce JSON that is validated by the Zod import schemas and imported (`/api/import/*`). No live LLM calls in the app.
 
 ## Conventions
@@ -40,17 +40,17 @@ Design implications:
 
 Never hand-edit these. Change the source and regenerate (or reinstall) instead.
 
-| Location                                                         | Produced by            | How to change it                                                                                                                                      |
-| ---------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server/drizzle/*.sql`                                      | `drizzle-kit generate` | Edit a model in `apps/server/src/models/`, then `npm run db:generate -w @dnd/server`. Never edit or delete a migration that has already been applied. |
-| `apps/server/drizzle/meta/` (`_journal.json`, `*_snapshot.json`) | `drizzle-kit generate` | Same as above. Hand edits corrupt migration history.                                                                                                  |
-| `package-lock.json`                                              | `npm install`          | Change `package.json`, then run `npm install`.                                                                                                        |
-| `node_modules/`                                                  | `npm install`          | Reinstall.                                                                                                                                            |
-| `data/` (the SQLite DB and its `-wal`/`-shm` files)              | the server at runtime  | Use the app, `db:migrate`, or Drizzle Studio. Don't write to it directly. Delete only to reset the seed data.                                         |
-| `generated/` (planned: skill prompts and results)                | generation skills      | Re-run the skill.                                                                                                                                     |
-| `dist/`                                                          | build output           | Rebuild.                                                                                                                                              |
+| Location                                                            | Produced by            | How to change it                                                                                                                                      |
+| ------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/migrations/*.sql`                                      | `drizzle-kit generate` | Edit a model in `apps/server/src/models/`, then `npm run db:generate -w @dnd/server`. Never edit or delete a migration that has already been applied. |
+| `apps/server/migrations/meta/` (`_journal.json`, `*_snapshot.json`) | `drizzle-kit generate` | Same as above. Hand edits corrupt migration history.                                                                                                  |
+| `package-lock.json`                                                 | `npm install`          | Change `package.json`, then run `npm install`.                                                                                                        |
+| `node_modules/`                                                     | `npm install`          | Reinstall.                                                                                                                                            |
+| `data/` (the SQLite DB and its `-wal`/`-shm` files)                 | the server at runtime  | Use the app, `db:migrate`, or Drizzle Studio. Don't write to it directly. Delete only to reset the seed data.                                         |
+| `generated/` (planned: skill prompts and results)                   | generation skills      | Re-run the skill.                                                                                                                                     |
+| `dist/`                                                             | build output           | Rebuild.                                                                                                                                              |
 
-All of these except `drizzle/` and `package-lock.json` are gitignored.
+All of these except `migrations/` and `package-lock.json` are gitignored.
 
 ## Permissions
 

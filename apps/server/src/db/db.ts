@@ -13,7 +13,7 @@ const repoRoot = resolve(here, '../../../..');
 export const DB_PATH = process.env.DND_DB_PATH ?? resolve(repoRoot, 'data', 'dnd.db');
 
 /** Generated SQL migrations (from `npm run db:generate`), committed to git. */
-const MIGRATIONS_FOLDER = resolve(here, '../../drizzle');
+const MIGRATIONS_FOLDER = resolve(here, '../../migrations');
 
 export type Db = ReturnType<typeof createDb>;
 
