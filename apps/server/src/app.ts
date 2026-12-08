@@ -53,6 +53,16 @@ export function createApp(repo: Repo) {
     return detail ? c.json(detail) : c.json({ error: 'Map not found' }, 404);
   });
 
+  /** Status of each district of a generated city. */
+  world.get('/maps/:id/districts', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const res = await gen.listDistricts(worldId, id);
+    return res.ok
+      ? c.json({ overviewJobId: res.overviewJobId, districts: res.districts })
+      : failure(c, res);
+  });
+
   world.patch('/hexes/:id', async (c) => {
     const { worldId, id } = ids(c);
     if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);

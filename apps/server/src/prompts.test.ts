@@ -4,11 +4,22 @@ import {
   CityOverviewImportSchema,
   DISTRICT_GRID,
   DistrictImportSchema,
+  SIZES,
   SIZE_CONFIG,
+  axialNeighbors,
+  axialToOffset,
+  offsetToAxial,
   rollCitySpec,
 } from '@dnd/shared';
 import { openDb } from './db/db';
-import { PROMPTS, buildCityOverviewPrompt, buildDistrictPrompt } from './prompts';
+import {
+  ADJACENCY,
+  LABEL_MAX,
+  PROMPTS,
+  budget,
+  buildCityOverviewPrompt,
+  buildDistrictPrompt,
+} from './prompts';
 
 const spec = rollCitySpec(
   { name: 'Saltmere', size: 'city', archetype: 'port_city', climate: 'coastal' },
@@ -32,7 +43,7 @@ describe('buildCityOverviewPrompt', () => {
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
     expect(built).toMatchObject({
       kind: 'city_overview',
-      version: 'city-overview@1',
+      version: 'city-overview@2',
       width: SIZE_CONFIG.city.width,
       height: SIZE_CONFIG.city.height,
     });
@@ -75,7 +86,7 @@ describe('buildDistrictPrompt', () => {
       neighbourSummaries: { [other.name]: 'Fine townhouses.' },
     });
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
-    expect(built).toMatchObject({ kind: 'district', version: 'district@1', ...DISTRICT_GRID.city });
+    expect(built).toMatchObject({ kind: 'district', version: 'district@2', ...DISTRICT_GRID.city });
     expect(built.prompt).toContain(`**${target.name}** (${target.character} district)`);
     expect(built.prompt).toContain('Salt-stained lanes by the water.');
     expect(built.prompt).toContain(`${other.name}`);
@@ -87,6 +98,72 @@ describe('buildDistrictPrompt', () => {
   it('works before the overview exists, and rejects a missing district', () => {
     expect(buildDistrictPrompt(spec, 0).prompt).toContain('no overview summary yet');
     expect(() => buildDistrictPrompt(spec, 99)).toThrow('no district 99');
+  });
+});
+
+describe('output budget', () => {
+  it('keeps replies small however big the city is, and leaves room for every POI', () => {
+    for (const size of SIZES) {
+      const { width, height } = DISTRICT_GRID[size];
+      const d = budget.district(width, height);
+      expect(d.cells).toBeLessThanOrEqual(28);
+      expect(d.cells).toBeGreaterThan(d.pois);
+      expect(d.pois).toBeLessThanOrEqual(10);
+
+      const o = budget.overview(SIZE_CONFIG[size].districts[1], 10, 2);
+      expect(o.cells).toBeLessThanOrEqual(32);
+      expect(o.cells).toBeGreaterThan(o.pois);
+    }
+  });
+
+  it('scales the overview with the number of districts, not the size of the grid', () => {
+    expect(budget.overview(2, 3, 0).cells).toBeLessThan(budget.overview(6, 3, 0).cells);
+    const hamlet = rollCitySpec({ size: 'hamlet' }, 1);
+    const metropolis = rollCitySpec({ size: 'metropolis' }, 1);
+    const cells = (p: string) => Number(p.match(/about (\d+) listed cells/)![1]);
+    expect(cells(buildCityOverviewPrompt(metropolis).prompt)).toBeLessThanOrEqual(32);
+    expect(cells(buildCityOverviewPrompt(hamlet).prompt)).toBeGreaterThanOrEqual(8);
+  });
+
+  it('states the cap, the label limit and the neighbour rule in both prompts', () => {
+    const spec2 = rollCitySpec({ size: 'town' }, 2);
+    for (const p of [buildCityOverviewPrompt(spec2).prompt, buildDistrictPrompt(spec2, 0).prompt]) {
+      expect(p).toMatch(/never more than \d+/);
+      expect(p).toContain(`${LABEL_MAX} characters or fewer`);
+      expect(p).toContain(ADJACENCY.trim());
+    }
+  });
+
+  it('describes the district density to the model', () => {
+    const spec3 = rollCitySpec({ districts: [{ density: 'packed' }], exactDistricts: true }, 3);
+    expect(buildDistrictPrompt(spec3, 0).prompt).toContain('wall-to-wall buildings');
+  });
+});
+
+describe('ADJACENCY', () => {
+  /** Reads the `(c±n, r±n)` lists out of the prompt text, for a cell, and applies them. */
+  function neighboursFromText(col: number, row: number): string[] {
+    const sentence = ADJACENCY.split(row % 2 === 0 ? 'even row' : 'odd row')[1]!.split('. ')[0]!;
+    const out: string[] = [];
+    for (const m of sentence.matchAll(/\(c([+-]\d)?, r([+-]\d)?\)/g)) {
+      out.push(`${col + Number(m[1] ?? 0)},${row + Number(m[2] ?? 0)}`);
+    }
+    return out.sort();
+  }
+
+  it('matches the hex math the app uses, for even and odd rows', () => {
+    for (const [col, row] of [
+      [4, 4],
+      [4, 5],
+      [7, 2],
+      [7, 3],
+    ] as const) {
+      const real = axialNeighbors(offsetToAxial(col, row))
+        .map(axialToOffset)
+        .map((c) => `${c.col},${c.row}`)
+        .sort();
+      expect(neighboursFromText(col, row)).toEqual(real);
+    }
   });
 });
 

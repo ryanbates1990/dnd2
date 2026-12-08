@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { HexDto, HexPatch } from '@dnd/shared';
 
 interface Props {
@@ -5,13 +6,16 @@ interface Props {
   playerView: boolean;
   onPatch: (id: number, patch: HexPatch) => void;
   onEnter: (hex: HexDto) => void;
+  /** Extra tools for the selected hex (e.g. the city generator), shown at the bottom. */
+  children?: ReactNode;
 }
 
-export function HexInspector({ hex, playerView, onPatch, onEnter }: Props) {
+export function HexInspector({ hex, playerView, onPatch, onEnter, children }: Props) {
   if (!hex)
     return (
-      <aside className="inspector muted">
-        Select a hex. Double-click one with a dot to enter it.
+      <aside className="inspector">
+        <p className="muted">Select a hex. Double-click one with a dot to enter it.</p>
+        {children}
       </aside>
     );
 
@@ -58,6 +62,7 @@ export function HexInspector({ hex, playerView, onPatch, onEnter }: Props) {
       {playerView && hex.childMapId != null && (
         <button onClick={() => onEnter(hex)}>Enter ▸</button>
       )}
+      {children}
     </aside>
   );
 }

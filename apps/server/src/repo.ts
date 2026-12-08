@@ -348,6 +348,13 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     return toJobDto(row!);
   }
 
+  const toJobRecord = (row: GenerationJobRow): JobRecord => ({
+    ...toJobDto(row),
+    prompt: row.prompt,
+    params: JSON.parse(row.params) as Record<string, unknown>,
+    result: row.result,
+  });
+
   async function getJob(worldId: number, id: number): Promise<JobRecord | null> {
     const row = (
       await db
@@ -356,13 +363,32 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
         .where(and(eq(generationJobs.id, id), eq(generationJobs.worldId, worldId)))
         .limit(1)
     )[0];
-    if (!row) return null;
-    return {
-      ...toJobDto(row),
-      prompt: row.prompt,
-      params: JSON.parse(row.params) as Record<string, unknown>,
-      result: row.result,
-    };
+    return row ? toJobRecord(row) : null;
+  }
+
+  /** The imported overview job that produced a city map, if it was generated. */
+  async function findOverviewJob(worldId: number, mapId: number): Promise<JobRecord | null> {
+    const rows = await db
+      .select()
+      .from(generationJobs)
+      .where(
+        and(
+          eq(generationJobs.worldId, worldId),
+          eq(generationJobs.kind, 'city_overview'),
+          eq(generationJobs.status, 'imported'),
+        ),
+      )
+      .orderBy(desc(generationJobs.id));
+    return rows.map(toJobRecord).find((j) => j.params.mapId === mapId) ?? null;
+  }
+
+  async function listJobsByParent(worldId: number, parentJobId: number): Promise<JobDto[]> {
+    const rows = await db
+      .select()
+      .from(generationJobs)
+      .where(and(eq(generationJobs.worldId, worldId), eq(generationJobs.parentJobId, parentJobId)))
+      .orderBy(asc(generationJobs.id));
+    return rows.map(toJobDto);
   }
 
   async function listJobs(worldId: number, limit = 50): Promise<JobDto[]> {
@@ -508,6 +534,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     importDistrict,
     createJob,
     getJob,
+    findOverviewJob,
+    listJobsByParent,
     listJobs,
     markJobImported,
     getSeedTexts,

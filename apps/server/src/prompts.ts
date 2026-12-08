@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type CitySpec,
+  type Density,
   DISTRICT_GRID,
   POI_KINDS,
   SIZE_CONFIG,
@@ -13,20 +14,21 @@ import {
 /**
  * Builds the text a DM pastes into a model. Templates live in `apps/server/prompts/` as
  * `<name>.v<N>.md`; bump the version (new file, update PROMPTS below) when a change would alter
- * what the model is asked for, so stored jobs say which prompt produced them.
+ * what the model is asked for, so stored jobs say which prompt produced them. Jobs keep their own
+ * copy of the prompt text, and git history keeps old templates.
  */
 
 const promptsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../prompts');
 
 export const PROMPTS = {
   city_overview: {
-    version: 'city-overview@1',
-    template: 'city-overview.v1.md',
+    version: 'city-overview@2',
+    template: 'city-overview.v2.md',
     example: 'city-overview.example.json',
   },
   district: {
-    version: 'district@1',
-    template: 'district.v1.md',
+    version: 'district@2',
+    template: 'district.v2.md',
     example: 'district.example.json',
   },
 } as const;
@@ -104,7 +106,49 @@ const describeDistrict = (d: CitySpec['districts'][number]) =>
   `**${d.name}** (${d.character} district): ${d.affluence}, ${d.density} buildings` +
   (d.themes.length > 0 ? `. Themes: ${d.themes.join('; ')}` : '');
 
-const common = (width: number, height: number) => ({
+/** Longest label that still fits inside a hex at the map's label size. */
+export const LABEL_MAX = 18;
+
+/**
+ * Tells the model how offset coordinates touch, so "clumps" and "next to" mean something. Odd
+ * rows are shifted half a cell right, matching `offsetToAxial`; a test checks this against it.
+ */
+export const ADJACENCY =
+  '- Neighbours: odd-numbered rows are shifted half a cell to the right. A cell `(c, r)` in an even row touches `(c-1, r)`, `(c+1, r)`, `(c-1, r-1)`, `(c, r-1)`, `(c-1, r+1)` and `(c, r+1)`. In an odd row it touches `(c-1, r)`, `(c+1, r)`, `(c, r-1)`, `(c+1, r-1)`, `(c, r+1)` and `(c+1, r+1)`. Use this to keep each clump connected.\n';
+
+const DENSITY_HINT: Record<Density, string> = {
+  sparse: 'mostly open ground, yards and gardens, with buildings scattered between',
+  moderate: 'a mix of buildings and open lanes',
+  dense: 'closely built, with narrow lanes between buildings',
+  packed: 'wall-to-wall buildings with very few open spaces',
+};
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/**
+ * How much the model is asked to write. Replies are pasted by hand mid-session, so these are kept
+ * small: a district fills in the detail, so the overview only sketches.
+ */
+export const budget = {
+  /** Overview: a few cells per district (anchor, landmark, gate or water), regardless of grid size. */
+  overview: (districts: number, amenities: number, relics: number) => {
+    const pois = districts + Math.min(amenities + relics, 6);
+    // Always room for every POI plus a few plain cells (water, walls, gates).
+    return { cells: Math.max(clamp(districts * 4, 8, 32), pois + 3), pois };
+  },
+  /** District: a fraction of the grid, capped. Points of interest sit on listed cells. */
+  district: (width: number, height: number) => ({
+    cells: clamp(Math.round(width * height * 0.2), 10, 28),
+    pois: clamp(Math.round(width * height * 0.07), 4, 10),
+  }),
+};
+
+const common = (width: number, height: number, cells: number, pois: number) => ({
+  labelMax: LABEL_MAX,
+  adjacency: ADJACENCY,
+  cellTarget: cells,
+  cellMax: cells + 5,
+  poiTarget: pois,
   width,
   height,
   maxCol: width - 1,
@@ -135,14 +179,17 @@ export function buildCityOverviewPrompt(
       '.\n\n'
     : '';
 
+  const { cells, pois } = budget.overview(
+    spec.districts.length,
+    spec.amenities.length,
+    spec.relics.length,
+  );
   const prompt = fill(readAsset(def.template), {
-    ...common(width, height),
+    ...common(width, height, cells, pois),
     spec: describeSpec(spec),
     seeds: describeSeeds(ctx.seeds),
     parent,
     districts: bullets(spec.districts.map(describeDistrict)),
-    cellTarget: Math.round(width * height * 0.2),
-    poiTarget: spec.districts.length + spec.amenities.length + spec.relics.length,
     example: example(def.example),
   });
   return { kind: 'city_overview', version: def.version, prompt, width, height };
@@ -176,16 +223,16 @@ export function buildDistrictPrompt(
           }),
         )}\n\n`;
 
+  const { cells, pois } = budget.district(width, height);
   const prompt = fill(readAsset(def.template), {
-    ...common(width, height),
+    ...common(width, height, cells, pois),
     spec: describeSpec(spec),
     seeds: describeSeeds(ctx.seeds),
     district: describeDistrict(district),
+    densityHint: DENSITY_HINT[district.density],
     overviewSummary:
       ctx.overviewSummary || 'no overview summary yet; design it from the description above.',
     neighbours,
-    cellTarget: Math.round(width * height * 0.5),
-    poiTarget: Math.min(14, Math.max(4, Math.round(width * height * 0.2))),
     example: example(def.example),
   });
   return { kind: 'district', version: def.version, prompt, width, height };

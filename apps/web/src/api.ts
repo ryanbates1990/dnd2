@@ -1,11 +1,43 @@
-import type { ChangesetDto, HexDto, HexPatch, MapDetailDto, WorldDto } from '@dnd/shared';
+import type {
+  ChangesetDto,
+  CityDistrictsDto,
+  CitySpec,
+  CitySpecInput,
+  CitySpecKey,
+  HexDto,
+  HexPatch,
+  JobDetailDto,
+  JobDto,
+  MapDetailDto,
+  WorldDto,
+} from '@dnd/shared';
+
+/** A non-2xx response. `body` is the server's JSON error (`error`, and Zod `issues` if any). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: { error?: string; issues?: { path: (string | number)[]; message: string }[] },
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: { 'content-type': 'application/json', ...init?.headers },
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${await res.text()}`);
+  if (!res.ok) {
+    const text = await res.text();
+    let body: ApiError['body'] = {};
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON; the message below still carries the raw text.
+    }
+    throw new ApiError(res.status, body, `${res.status} ${res.statusText}: ${text}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -23,6 +55,13 @@ const post = async <T>(path: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+export interface CityJobResponse {
+  job: JobDto;
+  prompt: string;
+  width: number;
+  height: number;
+}
+
 export const api = {
   rootMapId: async () => (await request<{ id: number }>(await w('/maps/root'))).id,
   getMap: async (id: number) => request<MapDetailDto>(await w(`/maps/${id}`)),
@@ -32,4 +71,28 @@ export const api = {
   savePoint: (label: string) => post<{ seq: number }>('/history/save-point', { label }),
   undo: (seq: number) => post<{ seq: number }>(`/history/${seq}/undo`),
   rollbackTo: (toSeq: number) => post<{ seq: number }>('/history/rollback', { toSeq }),
+
+  // City generation (offline: roll a spec, get a prompt, paste the model's JSON back).
+  rollSpec: async (req: { input?: CitySpecInput; seed?: number; hexId?: number }) =>
+    (await post<{ spec: CitySpec }>('/generate/city/spec', req)).spec,
+  rerollSpec: async (req: { spec: CitySpec; keys: CitySpecKey[]; seed?: number }) =>
+    (await post<{ spec: CitySpec }>('/generate/city/spec/reroll', req)).spec,
+  createCityJob: (req: { hexId: number; spec: CitySpec }) =>
+    post<CityJobResponse>('/jobs/city', req),
+  submitResult: (jobId: number, text: string) =>
+    post<{ mapId: number }>(`/jobs/${jobId}/result`, { text }),
+
+  // Districts of a generated city.
+  getDistricts: async (mapId: number) =>
+    request<CityDistrictsDto>(await w(`/maps/${mapId}/districts`)),
+  createDistrictJob: (req: { parentJobId: number; districtIndex: number }) =>
+    post<CityJobResponse>('/jobs/district', req),
+  getJob: async (id: number) => request<JobDetailDto>(await w(`/jobs/${id}`)),
 };
+
+export type GenerationClient = Pick<
+  typeof api,
+  'rollSpec' | 'rerollSpec' | 'createCityJob' | 'submitResult'
+>;
+
+export type DistrictClient = Pick<typeof api, 'createDistrictJob' | 'getJob' | 'submitResult'>;

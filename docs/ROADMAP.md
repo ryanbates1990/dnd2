@@ -35,9 +35,12 @@ Author pins as many fields as they like (name, hook, affluence, districts, relic
 - [x] Phase 2: prompt templates and builder, overview/district output schemas, spec-storage columns
 - [x] Phase 3: import both passes through `repo.mutate` (one undoable version each), check overview districts match the spec, job endpoints (roll spec, create job, submit result)
 - [ ] Keep each overview cell's `district` membership (currently dropped on import; the raw result is kept on the job). Needs a `hexes.district` column and a migration.
-- [ ] Phase 4: in-app UI in the hex inspector: "Quick town" button, "Plan city…" form with pin/reroll/lock, copy-prompt and paste-result
-- [ ] Phase 5: per-district generation from the overview, with the city's reputation carried into each district prompt
-- [ ] Tune prompt size targets (cells and POIs per grid) after running a few real generations
+- [x] Phase 4: in-app UI in the hex inspector: "Quick town" button, "Plan city…" form with pin/reroll, copy-prompt and paste-result
+- [ ] Phase 4 follow-ups: lock/unlock per-district fields (only names are editable now), edit story-seed links, resume a pending city overview prompt after a reload (districts already resume)
+- [x] Phase 5: per-district generation from the overview, with the city's reputation carried into each district prompt. District panel on generated cities: status per district, generate / resume / open, "Generate next", pending prompts survive a reload
+- [x] Prompt tuning pass 1 (`city-overview@2`, `district@2`): reply budgets cut roughly 3x and capped, neighbour rule and label limit added, density hints, JSON-validity rules
+- [x] Prompt tuning pass 2: cold runs (fresh agents seeing only the prompt) of the v2 prompts on a hamlet, town and city, overview plus one district each. All six replies were valid JSON that passed the import schemas, stayed within the cell cap and label limit, kept anchors well apart, matched district names, and kept secrets out of player-visible text. No prompt changes needed
+- [ ] Keep checking against real replies from the DM's own model; adjust `budget` in `prompts.ts` and wording if cells exceed the cap, anchors cluster, or secrets leak
 - [ ] Procedural no-LLM fallback town for when a prompt round-trip is too slow mid-session
 
 ## Milestone 2 — Hex crawling tools

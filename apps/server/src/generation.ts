@@ -5,6 +5,8 @@ import {
   CityOverviewImportSchema,
   CitySpecSchema,
   DistrictImportSchema,
+  type CityDistrictsDto,
+  type DistrictDto,
   type JobDto,
   parseModelJson,
   rerollCitySpec,
@@ -120,6 +122,40 @@ export function createGeneration(repo: Repo) {
         promptVersion: built.version,
       });
       return { ok: true, job, prompt: built.prompt, width: built.width, height: built.height };
+    },
+
+    /** Where each district of a generated city stands, for the district panel. */
+    async listDistricts(worldId: number, mapId: number): Promise<Outcome<CityDistrictsDto>> {
+      const job = await repo.findOverviewJob(worldId, mapId);
+      if (!job || job.result == null) return fail(404, 'This map was not generated as a city');
+
+      const spec = storedSpec(job);
+      const overview = CityOverviewImportSchema.parse(JSON.parse(job.result));
+      const children = await repo.listJobsByParent(worldId, job.id);
+
+      const districts: DistrictDto[] = [];
+      for (const [index, d] of spec.districts.entries()) {
+        const entry = overview.districts.find((o) => o.name === d.name);
+        const anchor = entry && (await repo.findHexByCell(worldId, mapId, entry.anchor));
+        if (!entry || !anchor) continue; // Can't happen for an imported overview; skip defensively.
+
+        const pending = children
+          .filter((c) => c.kind === 'district' && c.hexId === anchor.id && c.status === 'pending')
+          .at(-1);
+        districts.push({
+          index,
+          name: d.name,
+          character: d.character,
+          affluence: d.affluence,
+          density: d.density,
+          summary: entry.summary,
+          anchorHexId: anchor.id,
+          status: anchor.childMapId != null ? 'generated' : pending ? 'pending' : 'not_generated',
+          mapId: anchor.childMapId,
+          pendingJobId: anchor.childMapId != null ? null : (pending?.id ?? null),
+        });
+      }
+      return { ok: true, overviewJobId: job.id, districts };
     },
 
     /** Validate and import what the model returned for a job. Safe to retry after a failure. */

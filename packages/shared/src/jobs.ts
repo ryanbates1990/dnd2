@@ -59,6 +59,34 @@ export interface JobDetailDto extends JobDto {
   prompt: string;
 }
 
+// ---- Districts of a generated city ----
+
+export type DistrictStatus = 'not_generated' | 'pending' | 'generated';
+
+export interface DistrictDto {
+  /** Index into the city spec's districts; what `CreateDistrictJobRequest` takes. */
+  index: number;
+  name: string;
+  character: string;
+  affluence: string;
+  density: string;
+  /** What the city overview said about it. */
+  summary: string;
+  /** The hex on the city map that opens this district. */
+  anchorHexId: number;
+  status: DistrictStatus;
+  /** The district's map, once generated. */
+  mapId: number | null;
+  /** Latest unfinished prompt for it, so the DM can pick up where they left off. */
+  pendingJobId: number | null;
+}
+
+export interface CityDistrictsDto {
+  /** The imported overview job: the `parentJobId` for new district jobs. */
+  overviewJobId: number;
+  districts: DistrictDto[];
+}
+
 // ---- Model output parsing ----
 
 /**

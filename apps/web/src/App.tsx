@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HexDto, HexPatch, MapDetailDto } from '@dnd/shared';
 import { api } from './api';
 import { Breadcrumbs } from './components/Breadcrumbs';
+import { CityGenerator } from './components/CityGenerator';
+import { DistrictPanel } from './components/DistrictPanel';
 import { HexGrid } from './components/HexGrid';
 import { HexInspector } from './components/HexInspector';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -21,6 +23,14 @@ export function App() {
     queryKey: ['map', currentId],
     queryFn: () => api.getMap(currentId!),
     enabled: currentId != null,
+  });
+
+  // Only maps generated as a city have districts; anything else 404s, which just means "none".
+  const districts = useQuery({
+    queryKey: ['districts', currentId],
+    queryFn: () => api.getDistricts(currentId!),
+    enabled: currentId != null && map.data?.map.kind === 'city',
+    retry: false,
   });
 
   const patch = useMutation({
@@ -59,6 +69,16 @@ export function App() {
   const { hexes, breadcrumbs, map: info } = map.data;
   const selected: HexDto | null = hexes.find((h) => h.id === selectedHexId) ?? null;
   const enter = (h: HexDto) => h.childMapId != null && setMap(h.childMapId);
+  // Cities go on hexes of the world or a region, and only the DM generates.
+  const canGenerate =
+    selected != null &&
+    selected.childMapId == null &&
+    !playerView &&
+    (info.kind === 'world' || info.kind === 'region');
+  const imported = (newMapId: number) => {
+    void qc.invalidateQueries();
+    setMap(newMapId);
+  };
 
   return (
     <div className="app">
@@ -98,7 +118,21 @@ export function App() {
             playerView={playerView}
             onPatch={(id, p) => patch.mutate({ id, patch: p })}
             onEnter={enter}
-          />
+          >
+            {districts.data && (
+              <DistrictPanel
+                data={districts.data}
+                client={api}
+                selectedHexId={selectedHexId}
+                onSelectHex={selectHex}
+                onOpen={setMap}
+                onImported={imported}
+              />
+            )}
+            {canGenerate && (
+              <CityGenerator key={selected.id} hex={selected} client={api} onImported={imported} />
+            )}
+          </HexInspector>
         )}
       </main>
     </div>

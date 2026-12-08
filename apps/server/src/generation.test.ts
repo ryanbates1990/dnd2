@@ -113,7 +113,7 @@ describe('city overview jobs', () => {
     expect(created.body.job).toMatchObject({
       kind: 'city_overview',
       status: 'pending',
-      promptVersion: 'city-overview@1',
+      promptVersion: 'city-overview@2',
     });
 
     const jobId = created.body.job.id;
@@ -256,6 +256,82 @@ describe('district jobs', () => {
     expect(
       (await call('POST', '/jobs/district', { parentJobId: overviewJob.id, districtIndex: 9 }))
         .status,
+    ).toBe(404);
+  });
+});
+
+describe('district status', () => {
+  it('tracks each district from not generated, to pending, to generated', async () => {
+    const ctx = await setup();
+    const { call, freeHex } = ctx;
+    const s = spec();
+    const { job: overviewJob } = (await call('POST', '/jobs/city', { hexId: freeHex.id, spec: s }))
+      .body;
+    const { mapId: cityId } = (
+      await call('POST', `/jobs/${overviewJob.id}/result`, { result: overviewFor(s) })
+    ).body;
+
+    const first = (await call('GET', `/maps/${cityId}/districts`)).body;
+    expect(first.overviewJobId).toBe(overviewJob.id);
+    expect(
+      first.districts.map((d: { name: string; status: string }) => [d.name, d.status]),
+    ).toEqual([
+      ['The Docks', 'not_generated'],
+      ['High Row', 'not_generated'],
+    ]);
+    expect(first.districts[0]).toMatchObject({
+      index: 0,
+      summary: 'The Docks summary',
+      mapId: null,
+      pendingJobId: null,
+    });
+
+    const made = await call('POST', '/jobs/district', {
+      parentJobId: first.overviewJobId,
+      districtIndex: 0,
+    });
+    const second = (await call('GET', `/maps/${cityId}/districts`)).body;
+    expect(second.districts[0]).toMatchObject({
+      status: 'pending',
+      pendingJobId: made.body.job.id,
+    });
+    expect(second.districts[1].status).toBe('not_generated');
+
+    // The pending prompt can be fetched again, so a reload doesn't lose it.
+    const again = await call('GET', `/jobs/${made.body.job.id}`);
+    expect(again.body.prompt).toBe(made.body.prompt);
+
+    const done = await call('POST', `/jobs/${made.body.job.id}/result`, { result: districtJson });
+    const third = (await call('GET', `/maps/${cityId}/districts`)).body;
+    expect(third.districts[0]).toMatchObject({
+      status: 'generated',
+      mapId: done.body.mapId,
+      pendingJobId: null,
+    });
+    expect(third.districts[0].anchorHexId).toBe(second.districts[0].anchorHexId);
+  });
+
+  it('reports the newest of several pending prompts for one district', async () => {
+    const { call, freeHex } = await setup();
+    const s = spec();
+    const { job } = (await call('POST', '/jobs/city', { hexId: freeHex.id, spec: s })).body;
+    const { mapId } = (await call('POST', `/jobs/${job.id}/result`, { result: overviewFor(s) }))
+      .body;
+    const req = { parentJobId: job.id, districtIndex: 1 };
+    await call('POST', '/jobs/district', req);
+    const latest = (await call('POST', '/jobs/district', req)).body.job.id;
+    const { districts } = (await call('GET', `/maps/${mapId}/districts`)).body;
+    expect(districts[1].pendingJobId).toBe(latest);
+  });
+
+  it('404s for maps that were not generated as a city, and other worlds', async () => {
+    const { call, root, repo } = await setup();
+    const rootId = root.map.id;
+    expect((await call('GET', `/maps/${rootId}/districts`)).status).toBe(404);
+    expect((await call('GET', '/maps/abc/districts')).status).toBe(400);
+    const other = await repo.createWorld('Other');
+    expect(
+      (await call('GET', `/maps/${rootId}/districts`, undefined, `/api/worlds/${other.id}`)).status,
     ).toBe(404);
   });
 });

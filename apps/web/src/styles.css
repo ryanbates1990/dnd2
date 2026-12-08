@@ -152,3 +152,99 @@ button.link {
   fill: #d0d0da;
   stroke: #000a;
 }
+
+.generator {
+  margin-top: 1.25rem;
+  border-top: 1px solid #2a2a33;
+  padding-top: 0.75rem;
+}
+.generator h3 {
+  margin: 0 0 0.5rem;
+}
+.generator textarea,
+.generator input:not([type='checkbox']),
+.generator select {
+  width: 100%;
+  box-sizing: border-box;
+  background: #1b1b23;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.35rem;
+}
+.spec-field {
+  margin-bottom: 0.6rem;
+}
+.spec-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: #b5b5c0;
+}
+.spec-head > span {
+  flex: 1;
+}
+.spec-pin {
+  display: flex;
+  gap: 0.2rem;
+  align-items: center;
+}
+.spec-districts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.spec-districts li {
+  margin-bottom: 0.3rem;
+}
+.prompt-panel textarea {
+  margin-top: 0.4rem;
+}
+.error {
+  background: #2a1f1f;
+  border-radius: 4px;
+  padding: 0.5rem;
+  margin: 0.5rem 0;
+}
+.error small {
+  display: block;
+  margin-top: 0.25rem;
+}
+.error ul {
+  margin: 0.25rem 0;
+  padding-left: 1.2rem;
+}
+.district-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+}
+.district-list li {
+  padding: 0.5rem 0.4rem;
+  border-bottom: 1px solid #2a2a33;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+}
+.district-list li.selected {
+  background: #25252f;
+  border-left: 3px solid #ffd24a;
+}
+.district-head {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 0.5rem;
+}
+.status {
+  font-size: 0.75rem;
+  color: #b5b5c0;
+}
+.status.generated {
+  color: #8fd18f;
+}
+.status.pending {
+  color: #ffd24a;
+}
