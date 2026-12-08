@@ -16,8 +16,8 @@ Personal DnD hex-crawler. TypeScript npm-workspaces monorepo.
 
 - `packages/shared` is consumed as TS source (no build step). All API shapes and import schemas are Zod there; change them there first.
 - Maps nest: `hexes.child_map_id` → `maps`, `maps.parent_hex_id` → `hexes`. Coordinates are axial (q, r), pointy-top; rectangular maps use odd-r offset via `rectangleGrid`.
-- DB: Drizzle ORM over libsql (SQLite file). Schema lives in `apps/server/src/db/schema.ts`; all queries go through `apps/server/src/repo.ts` (async).
-- Migrations: edit `schema.ts` → `npm run db:generate -w @dnd/server` → review/commit the SQL in `apps/server/drizzle/`. They apply automatically on server start (`openDb`). Never hand-edit shipped migrations. Drizzle has no down migrations: to undo a change, edit the schema and generate a new migration that reverses it (back up `data/dnd.db` first if it matters).
+- DB: Drizzle ORM over libsql (SQLite file). Tables live one-per-file in `apps/server/src/models/` (exported from `models/index.ts`); all queries go through `apps/server/src/repo.ts` (async).
+- Migrations: edit a model in `models/` → `npm run db:generate -w @dnd/server` → review/commit the SQL in `apps/server/drizzle/`. They apply automatically on server start (`openDb`). Never hand-edit shipped migrations. Drizzle has no down migrations: to undo a change, edit the schema and generate a new migration that reverses it (back up `data/dnd.db` first if it matters).
 - Content generation is deliberately **offline**: skills/prompts produce JSON that is validated by the Zod import schemas and imported (`/api/import/*`). No live LLM calls in the app.
 
 ## Conventions

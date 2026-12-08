@@ -13,10 +13,7 @@ import {
   rectangleGrid,
 } from '@dnd/shared';
 import type { Db } from './db/db';
-import { entities, hexes, maps } from './db/schema';
-
-type MapRow = typeof maps.$inferSelect;
-type HexRow = typeof hexes.$inferSelect;
+import { type HexRow, type NewHexRow, type MapRow, entities, hexes, maps } from './models';
 
 const toMapDto = (m: MapRow): MapDto => ({
   id: m.id,
@@ -134,7 +131,7 @@ export function createRepo(db: Db) {
       const mapId = map!.id;
 
       const overrides = new Map((args.hexes ?? []).map((h) => [`${h.q},${h.r}`, h]));
-      const rows: (typeof hexes.$inferInsert)[] = [];
+      const rows: NewHexRow[] = [];
       for (const { q, r } of rectangleGrid(args.width, args.height)) {
         const o = overrides.get(`${q},${r}`);
         let entityId: number | null = null;
@@ -195,7 +192,7 @@ export function createRepo(db: Db) {
   }
 
   async function patchHex(id: number, patch: HexPatch): Promise<HexDto | null> {
-    const set: Partial<typeof hexes.$inferInsert> = {};
+    const set: Partial<NewHexRow> = {};
     if (patch.revealed !== undefined) set.revealed = patch.revealed;
     if (patch.terrain !== undefined) set.terrain = patch.terrain;
     if (patch.label !== undefined) set.label = patch.label;
