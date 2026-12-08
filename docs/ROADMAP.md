@@ -10,7 +10,8 @@ Status legend: `[x]` done · `[ ]` todo. Ideas that aren't committed to yet live
 - [x] Seeded world map (12×8) with one nested city
 - [x] SVG hex grid, inspector, breadcrumbs, fog-of-war, player-view toggle
 - [x] Validated city import endpoint (`POST /api/import/city`) + sample fixture
-- [x] First run verified: install, tests, typecheck, dev server, drill-down + fog in browser (Node 22.5+)
+- [x] First run verified: install, tests, typecheck, dev server, drill-down + fog in browser
+- [x] Drizzle ORM + generated migrations (drizzle-kit)
 - [ ] ESLint config (Prettier is set up)
 
 ## Milestone 1 — Generation via skills (no live API)

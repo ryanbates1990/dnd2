@@ -29,8 +29,8 @@ const WORLD_TERRAINS: Terrain[] = [
 ];
 
 /** Seeds a 12x8 world map with one city hex (via the same import path skills will use). */
-export function seedIfEmpty(repo: Repo) {
-  if (repo.hasAnyMap()) return;
+export async function seedIfEmpty(repo: Repo) {
+  if (await repo.hasAnyMap()) return;
 
   const width = 12;
   const height = 8;
@@ -47,7 +47,7 @@ export function seedIfEmpty(repo: Repo) {
   const idx = hexes.findIndex((h) => h.q === cityHex.q && h.r === cityHex.r);
   hexes[idx] = { ...cityHex, terrain: 'plains', label: 'Brindlemark', notes: 'River-port town.' };
 
-  const worldId = repo.createMap({
+  const worldId = await repo.createMap({
     name: 'The Known World',
     kind: 'world',
     width,
@@ -57,15 +57,15 @@ export function seedIfEmpty(repo: Repo) {
     hexes,
   });
 
-  const detail = repo.getMapDetail(worldId)!;
+  const detail = (await repo.getMapDetail(worldId))!;
   const parent = detail.hexes.find((h) => h.q === cityHex.q && h.r === cityHex.r)!;
   const city = CityImportSchema.parse(
     JSON.parse(readFileSync(resolve(here, '../fixtures/sample-city.json'), 'utf8')),
   );
-  const result = repo.importCity(parent.id, city);
+  const result = await repo.importCity(parent.id, city);
   if (typeof result === 'object') throw new Error(`Seed city import failed: ${result.error}`);
 
   // Start with the city hex and its surroundings revealed.
-  repo.patchHex(parent.id, { revealed: true });
+  await repo.patchHex(parent.id, { revealed: true });
   console.log('[seed] created world map and sample city');
 }

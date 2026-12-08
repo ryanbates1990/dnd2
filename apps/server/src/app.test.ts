@@ -5,15 +5,15 @@ import { openDb } from './db/db';
 import { createRepo } from './repo';
 import { seedIfEmpty } from './seed';
 
-function setup() {
-  const repo = createRepo(openDb(':memory:'));
-  seedIfEmpty(repo);
+async function setup() {
+  const repo = createRepo(await openDb(':memory:'));
+  await seedIfEmpty(repo);
   return { repo, app: createApp(repo) };
 }
 
 describe('api', () => {
   it('seeds a world with a nested city', async () => {
-    const { app } = setup();
+    const { app } = await setup();
     const { id } = await (await app.request('/api/maps/root')).json();
     const world = await (await app.request(`/api/maps/${id}`)).json();
     expect(world.hexes).toHaveLength(96);
@@ -28,7 +28,7 @@ describe('api', () => {
   });
 
   it('toggles fog via PATCH', async () => {
-    const { app } = setup();
+    const { app } = await setup();
     const { id } = await (await app.request('/api/maps/root')).json();
     const world = await (await app.request(`/api/maps/${id}`)).json();
     const hex = world.hexes[0];
@@ -41,7 +41,7 @@ describe('api', () => {
   });
 
   it('rejects malformed city imports and accepts valid ones', async () => {
-    const { app } = setup();
+    const { app } = await setup();
     const { id } = await (await app.request('/api/maps/root')).json();
     const world = await (await app.request(`/api/maps/${id}`)).json();
     const free = world.hexes.find((h: { childMapId: number | null }) => !h.childMapId);

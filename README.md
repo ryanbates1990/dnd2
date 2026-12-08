@@ -4,7 +4,7 @@ A personal DnD campaign tool: nested hex maps (world → region → city → bui
 
 ## Quick start
 
-Requires Node 22.5+ (uses the built-in `node:sqlite`; no native builds).
+Requires Node 20+ (SQLite via libsql prebuilt binaries; no native build tools needed).
 
 ```powershell
 npm install
@@ -18,13 +18,14 @@ npm run dev
 
 ## Layout
 
-| Path              | What                                        |
-| ----------------- | ------------------------------------------- |
-| `packages/shared` | Hex math, Zod schemas, shared types         |
-| `apps/server`     | Hono API + SQLite (node:sqlite)              |
-| `apps/web`        | Vite + React + TypeScript UI (SVG hex grid) |
-| `docs/ROADMAP.md` | TODOs by milestone                          |
-| `docs/IDEAS.md`   | Idea parking lot                            |
+| Path                  | What                                        |
+| --------------------- | ------------------------------------------- |
+| `packages/shared`     | Hex math, Zod schemas, shared types         |
+| `apps/server`         | Hono API + Drizzle ORM + SQLite (libsql)    |
+| `apps/web`            | Vite + React + TypeScript UI (SVG hex grid) |
+| `apps/server/drizzle` | Generated SQL migrations (commit these)     |
+| `docs/ROADMAP.md`     | TODOs by milestone                          |
+| `docs/IDEAS.md`       | Idea parking lot                            |
 
 ## Using it
 

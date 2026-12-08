@@ -1,4 +1,4 @@
-import type { Db } from './db/db';
+import { asc, eq, isNull } from 'drizzle-orm';
 import {
   type CityImport,
   type Crumb,
@@ -12,30 +12,11 @@ import {
   PoiSchema,
   rectangleGrid,
 } from '@dnd/shared';
+import type { Db } from './db/db';
+import { entities, hexes, maps } from './db/schema';
 
-interface MapRow {
-  id: number;
-  name: string;
-  kind: MapKind;
-  width: number;
-  height: number;
-  summary: string;
-  parent_hex_id: number | null;
-}
-
-interface HexRow {
-  id: number;
-  map_id: number;
-  q: number;
-  r: number;
-  terrain: Terrain;
-  revealed: number;
-  label: string | null;
-  notes: string;
-  dm_notes: string;
-  child_map_id: number | null;
-  entity_data: string | null;
-}
+type MapRow = typeof maps.$inferSelect;
+type HexRow = typeof hexes.$inferSelect;
 
 const toMapDto = (m: MapRow): MapDto => ({
   id: m.id,
@@ -44,140 +25,156 @@ const toMapDto = (m: MapRow): MapDto => ({
   width: m.width,
   height: m.height,
   summary: m.summary,
-  parentHexId: m.parent_hex_id,
+  parentHexId: m.parentHexId,
 });
 
-function toHexDto(h: HexRow): HexDto {
+function toHexDto(h: HexRow, entityData: string | null): HexDto {
   let poi: Poi | null = null;
-  if (h.entity_data) {
-    const parsed = PoiSchema.safeParse(JSON.parse(h.entity_data));
+  if (entityData) {
+    const parsed = PoiSchema.safeParse(JSON.parse(entityData));
     if (parsed.success) poi = parsed.data;
   }
   return {
     id: h.id,
-    mapId: h.map_id,
+    mapId: h.mapId,
     q: h.q,
     r: h.r,
     terrain: h.terrain,
-    revealed: h.revealed === 1,
+    revealed: h.revealed,
     label: h.label,
     notes: h.notes,
-    dmNotes: h.dm_notes,
-    childMapId: h.child_map_id,
+    dmNotes: h.dmNotes,
+    childMapId: h.childMapId,
     poi,
   };
 }
 
 export function createRepo(db: Db) {
-  const getMapRow = db.prepare('SELECT * FROM maps WHERE id = ?');
-  const getHexRows = db.prepare(
-    `SELECT h.*, e.data AS entity_data
-       FROM hexes h LEFT JOIN entities e ON e.id = h.entity_id
-      WHERE h.map_id = ? ORDER BY h.r, h.q`,
-  );
-  const getHexRow = db.prepare(
-    `SELECT h.*, e.data AS entity_data
-       FROM hexes h LEFT JOIN entities e ON e.id = h.entity_id WHERE h.id = ?`,
-  );
+  const getMapRow = async (id: number): Promise<MapRow | undefined> =>
+    (await db.select().from(maps).where(eq(maps.id, id)).limit(1))[0];
 
-  function rootMapId(): number | null {
-    const row = db
-      .prepare('SELECT id FROM maps WHERE parent_hex_id IS NULL ORDER BY id LIMIT 1')
-      .get() as { id: number } | undefined;
+  const getHexRow = async (id: number): Promise<HexRow | undefined> =>
+    (await db.select().from(hexes).where(eq(hexes.id, id)).limit(1))[0];
+
+  const getHexDto = async (id: number): Promise<HexDto | null> => {
+    const row = (
+      await db
+        .select({ hex: hexes, data: entities.data })
+        .from(hexes)
+        .leftJoin(entities, eq(entities.id, hexes.entityId))
+        .where(eq(hexes.id, id))
+        .limit(1)
+    )[0];
+    return row ? toHexDto(row.hex, row.data) : null;
+  };
+
+  async function rootMapId(): Promise<number | null> {
+    const row = (
+      await db
+        .select({ id: maps.id })
+        .from(maps)
+        .where(isNull(maps.parentHexId))
+        .orderBy(asc(maps.id))
+        .limit(1)
+    )[0];
     return row?.id ?? null;
   }
 
-  function breadcrumbs(mapId: number): Crumb[] {
+  async function breadcrumbs(mapId: number): Promise<Crumb[]> {
     const crumbs: Crumb[] = [];
-    let current = getMapRow.get(mapId) as MapRow | undefined;
+    let current = await getMapRow(mapId);
     while (current) {
       crumbs.unshift({ mapId: current.id, name: current.name });
-      if (current.parent_hex_id == null) break;
-      const parentHex = getHexRow.get(current.parent_hex_id) as HexRow | undefined;
-      current = parentHex ? (getMapRow.get(parentHex.map_id) as MapRow | undefined) : undefined;
+      if (current.parentHexId == null) break;
+      const parentHex = await getHexRow(current.parentHexId);
+      current = parentHex ? await getMapRow(parentHex.mapId) : undefined;
     }
     return crumbs;
   }
 
-  function getMapDetail(mapId: number): MapDetailDto | null {
-    const map = getMapRow.get(mapId) as MapRow | undefined;
+  async function getMapDetail(mapId: number): Promise<MapDetailDto | null> {
+    const map = await getMapRow(mapId);
     if (!map) return null;
+    const rows = await db
+      .select({ hex: hexes, data: entities.data })
+      .from(hexes)
+      .leftJoin(entities, eq(entities.id, hexes.entityId))
+      .where(eq(hexes.mapId, mapId))
+      .orderBy(asc(hexes.r), asc(hexes.q));
     return {
       map: toMapDto(map),
-      hexes: (getHexRows.all(mapId) as unknown as HexRow[]).map(toHexDto),
-      breadcrumbs: breadcrumbs(mapId),
+      hexes: rows.map((r) => toHexDto(r.hex, r.data)),
+      breadcrumbs: await breadcrumbs(mapId),
     };
   }
 
-  function createMap(args: {
+  async function createMap(args: {
     name: string;
     kind: MapKind;
     width: number;
     height: number;
     summary?: string;
     parentHexId?: number | null;
-    /** Terrain/overrides per "q,r"; unspecified hexes default to `fillTerrain`. */
+    /** Terrain for hexes not listed in `hexes`. */
     fillTerrain: Terrain;
     hexes?: CityImport['hexes'];
-  }): number {
-    const insertMap = db.prepare(
-      `INSERT INTO maps (name, kind, width, height, summary, parent_hex_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    );
-    const insertEntity = db.prepare(`INSERT INTO entities (type, name, data) VALUES ('poi', ?, ?)`);
-    const insertHex = db.prepare(
-      `INSERT INTO hexes (map_id, q, r, terrain, label, notes, dm_notes, entity_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    const attachChild = db.prepare('UPDATE hexes SET child_map_id = ? WHERE id = ?');
+  }): Promise<number> {
+    return db.transaction(async (tx) => {
+      const [map] = await tx
+        .insert(maps)
+        .values({
+          name: args.name,
+          kind: args.kind,
+          width: args.width,
+          height: args.height,
+          summary: args.summary ?? '',
+          parentHexId: args.parentHexId ?? null,
+        })
+        .returning({ id: maps.id });
+      const mapId = map!.id;
 
-    const run = () => {
-      db.exec('BEGIN');
-      try {
-        const mapId = Number(
-          insertMap.run(
-            args.name,
-            args.kind,
-            args.width,
-            args.height,
-            args.summary ?? '',
-            args.parentHexId ?? null,
-          ).lastInsertRowid,
-        );
-        const overrides = new Map((args.hexes ?? []).map((h) => [`${h.q},${h.r}`, h]));
-        for (const { q, r } of rectangleGrid(args.width, args.height)) {
-          const o = overrides.get(`${q},${r}`);
-          let entityId: number | null = null;
-          if (o?.poi) {
-            entityId = Number(insertEntity.run(o.poi.name, JSON.stringify(o.poi)).lastInsertRowid);
-          }
-          insertHex.run(
-            mapId,
-            q,
-            r,
-            o?.terrain ?? args.fillTerrain,
-            o?.label ?? null,
-            o?.notes ?? '',
-            o?.dmNotes ?? '',
-            entityId,
-          );
+      const overrides = new Map((args.hexes ?? []).map((h) => [`${h.q},${h.r}`, h]));
+      const rows: (typeof hexes.$inferInsert)[] = [];
+      for (const { q, r } of rectangleGrid(args.width, args.height)) {
+        const o = overrides.get(`${q},${r}`);
+        let entityId: number | null = null;
+        if (o?.poi) {
+          const [e] = await tx
+            .insert(entities)
+            .values({ type: 'poi', name: o.poi.name, data: JSON.stringify(o.poi) })
+            .returning({ id: entities.id });
+          entityId = e!.id;
         }
-        if (args.parentHexId != null) attachChild.run(mapId, args.parentHexId);
-        db.exec('COMMIT');
-        return mapId;
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
+        rows.push({
+          mapId,
+          q,
+          r,
+          terrain: o?.terrain ?? args.fillTerrain,
+          label: o?.label ?? null,
+          notes: o?.notes ?? '',
+          dmNotes: o?.dmNotes ?? '',
+          entityId,
+        });
       }
-    };
-    return run();
+      // Chunked to stay under SQLite's bound-parameter limit.
+      for (let i = 0; i < rows.length; i += 50) {
+        await tx.insert(hexes).values(rows.slice(i, i + 50));
+      }
+      if (args.parentHexId != null) {
+        await tx.update(hexes).set({ childMapId: mapId }).where(eq(hexes.id, args.parentHexId));
+      }
+      return mapId;
+    });
   }
 
   /** Attach a generated city (validated upstream) as the child map of `parentHexId`. */
-  function importCity(parentHexId: number, city: CityImport): number | { error: string } {
-    const parent = getHexRow.get(parentHexId) as HexRow | undefined;
+  async function importCity(
+    parentHexId: number,
+    city: CityImport,
+  ): Promise<number | { error: string }> {
+    const parent = await getHexRow(parentHexId);
     if (!parent) return { error: `Hex ${parentHexId} not found` };
-    if (parent.child_map_id != null) return { error: 'Hex already has a child map' };
+    if (parent.childMapId != null) return { error: 'Hex already has a child map' };
     const bounds = new Set(rectangleGrid(city.width, city.height).map((h) => `${h.q},${h.r}`));
     const outside = city.hexes.find((h) => !bounds.has(`${h.q},${h.r}`));
     if (outside) {
@@ -197,26 +194,17 @@ export function createRepo(db: Db) {
     });
   }
 
-  function patchHex(id: number, patch: HexPatch): HexDto | null {
-    const cols: Record<string, string | number | null | undefined> = {
-      revealed: patch.revealed === undefined ? undefined : patch.revealed ? 1 : 0,
-      terrain: patch.terrain,
-      label: patch.label,
-      notes: patch.notes,
-      dm_notes: patch.dmNotes,
-    };
-    const sets: string[] = [];
-    const values: (string | number | null)[] = [];
-    for (const [col, value] of Object.entries(cols)) {
-      if (value === undefined) continue;
-      sets.push(`${col} = ?`);
-      values.push(value);
+  async function patchHex(id: number, patch: HexPatch): Promise<HexDto | null> {
+    const set: Partial<typeof hexes.$inferInsert> = {};
+    if (patch.revealed !== undefined) set.revealed = patch.revealed;
+    if (patch.terrain !== undefined) set.terrain = patch.terrain;
+    if (patch.label !== undefined) set.label = patch.label;
+    if (patch.notes !== undefined) set.notes = patch.notes;
+    if (patch.dmNotes !== undefined) set.dmNotes = patch.dmNotes;
+    if (Object.keys(set).length > 0) {
+      await db.update(hexes).set(set).where(eq(hexes.id, id));
     }
-    if (sets.length > 0) {
-      db.prepare(`UPDATE hexes SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
-    }
-    const row = getHexRow.get(id) as HexRow | undefined;
-    return row ? toHexDto(row) : null;
+    return getHexDto(id);
   }
 
   return {
@@ -225,7 +213,7 @@ export function createRepo(db: Db) {
     createMap,
     importCity,
     patchHex,
-    hasAnyMap: () => rootMapId() !== null,
+    hasAnyMap: async () => (await rootMapId()) !== null,
   };
 }
 
