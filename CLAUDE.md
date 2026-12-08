@@ -2,6 +2,18 @@
 
 Personal DnD hex-crawler. TypeScript npm-workspaces monorepo.
 
+## Motivation
+
+This is a tool to help a DM improvise and recall notes quickly while running a game. It gives the DM a hex-based crawler aid with visualized maps, cities and dungeons, so that at the table they can see where the party is, drill from a world hex into a city or dungeon, and instantly surface what's there (points of interest, NPCs, secrets) without flipping through notes.
+
+Design implications:
+
+- **Speed at the table matters most.** Prefer fast, glanceable, low-click UI over configurability. Anything the DM needs mid-session should be one click or keystroke away.
+- **Visual and nested.** Maps are the primary interface; hexes drill into child maps (world → region → city → building/dungeon).
+- **DM-first, with a player view.** The DM sees secrets and notes; a player-safe view hides them and unrevealed areas (fog of war).
+- **Aid the DM's creativity, don't replace it.** Generated content (via offline skills/prompts, see Architecture) provides a backbone that the DM can reshape, and the DM supplies story seeds and overarching events.
+- **Personal local tool.** Single user, runs locally; don't over-engineer for hosting, auth or scale.
+
 ## Commands
 
 - `npm run dev` — server (tsx watch, :3001) + web (Vite, :5173)
