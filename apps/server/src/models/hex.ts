@@ -28,6 +28,8 @@ export const hexes = sqliteTable(
       onDelete: 'set null',
     }),
     entityId: integer('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+    /** Bumped on every write; used for optimistic concurrency. World is derived via `mapId`. */
+    rev: integer('rev').notNull().default(0),
   },
   (t) => [unique().on(t.mapId, t.q, t.r), index('idx_hexes_map').on(t.mapId)],
 );

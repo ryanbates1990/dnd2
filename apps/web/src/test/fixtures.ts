@@ -4,6 +4,7 @@ export function makeHex(overrides: Partial<HexDto> = {}): HexDto {
   return {
     id: 1,
     mapId: 1,
+    rev: 0,
     q: 0,
     r: 0,
     terrain: 'plains',

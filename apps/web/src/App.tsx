@@ -1,14 +1,18 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HexDto, HexPatch, MapDetailDto } from '@dnd/shared';
 import { api } from './api';
 import { Breadcrumbs } from './components/Breadcrumbs';
 import { HexGrid } from './components/HexGrid';
 import { HexInspector } from './components/HexInspector';
+import { HistoryPanel } from './components/HistoryPanel';
 import { useUi } from './store';
 
 export function App() {
   const qc = useQueryClient();
   const { mapId, selectedHexId, playerView, setMap, selectHex, setPlayerView } = useUi();
+
+  const [showHistory, setShowHistory] = useState(false);
 
   const root = useQuery({ queryKey: ['root'], queryFn: api.rootMapId });
   const currentId = mapId ?? root.data ?? null;
@@ -28,6 +32,19 @@ export function App() {
           old && { ...old, hexes: old.hexes.map((h) => (h.id === updated.id ? updated : h)) },
       );
     },
+  });
+
+  const history = useQuery({ queryKey: ['history'], queryFn: api.history, enabled: showHistory });
+  // After a revert the current map may no longer exist, so go back to the root and refetch all.
+  const reverted = () => {
+    useUi.setState({ mapId: null, selectedHexId: null });
+    void qc.invalidateQueries();
+  };
+  const undo = useMutation({ mutationFn: api.undo, onSuccess: reverted });
+  const rollback = useMutation({ mutationFn: api.rollbackTo, onSuccess: reverted });
+  const savePoint = useMutation({
+    mutationFn: api.savePoint,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['history'] }),
   });
 
   if (root.isError || map.isError) {
@@ -55,6 +72,7 @@ export function App() {
           />
           Player view
         </label>
+        <button onClick={() => setShowHistory((v) => !v)}>History</button>
       </header>
       <main>
         <section className="map">
@@ -67,12 +85,21 @@ export function App() {
             onEnter={enter}
           />
         </section>
-        <HexInspector
-          hex={selected}
-          playerView={playerView}
-          onPatch={(id, p) => patch.mutate({ id, patch: p })}
-          onEnter={enter}
-        />
+        {showHistory ? (
+          <HistoryPanel
+            entries={history.data ?? []}
+            onUndo={(seq) => undo.mutate(seq)}
+            onRollback={(seq) => rollback.mutate(seq)}
+            onSavePoint={(label) => savePoint.mutate(label)}
+          />
+        ) : (
+          <HexInspector
+            hex={selected}
+            playerView={playerView}
+            onPatch={(id, p) => patch.mutate({ id, patch: p })}
+            onEnter={enter}
+          />
+        )}
       </main>
     </div>
   );

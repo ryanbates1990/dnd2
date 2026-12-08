@@ -93,12 +93,37 @@ export const HexPatchSchema = z.object({
   label: z.string().nullable().optional(),
   notes: z.string().optional(),
   dmNotes: z.string().optional(),
+  /** If set, the write is rejected (409) unless the hex is still at this revision. */
+  expectedRev: z.number().int().optional(),
 });
 export type HexPatch = z.infer<typeof HexPatchSchema>;
+
+export const SavePointRequestSchema = z.object({ label: z.string().min(1).max(100) });
+export const RollbackRequestSchema = z.object({ toSeq: z.number().int().min(0) });
+
+export interface WorldDto {
+  id: number;
+  name: string;
+}
+
+/** One entry in a world's undo history. `seq` is the version number. */
+export interface ChangesetDto {
+  seq: number;
+  label: string;
+  /** Named save points are never pruned. */
+  pinned: boolean;
+  /** seq of the version this one reversed, for undo/rollback entries. */
+  undoes: number | null;
+  createdAt: string;
+  /** Number of rows touched. */
+  changes: number;
+}
 
 export interface HexDto {
   id: number;
   mapId: number;
+  /** Bumped on every write; pass back as `expectedRev` to detect concurrent edits. */
+  rev: number;
   q: number;
   r: number;
   terrain: Terrain;

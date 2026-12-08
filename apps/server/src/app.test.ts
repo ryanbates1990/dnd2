@@ -8,17 +8,19 @@ import { seedIfEmpty } from './seed';
 async function setup() {
   const repo = createRepo(await openDb(':memory:'));
   await seedIfEmpty(repo);
-  return { repo, app: createApp(repo) };
+  const [world] = await repo.listWorlds();
+  const base = `/api/worlds/${world!.id}`;
+  return { repo, app: createApp(repo), base };
 }
 
 describe('api', () => {
   it('seeds a world with a nested city', async () => {
-    const { app } = await setup();
-    const { id } = await (await app.request('/api/maps/root')).json();
-    const world = await (await app.request(`/api/maps/${id}`)).json();
+    const { app, base } = await setup();
+    const { id } = await (await app.request(`${base}/maps/root`)).json();
+    const world = await (await app.request(`${base}/maps/${id}`)).json();
     expect(world.hexes).toHaveLength(96);
     const cityHex = world.hexes.find((h: { childMapId: number | null }) => h.childMapId);
-    const city = await (await app.request(`/api/maps/${cityHex.childMapId}`)).json();
+    const city = await (await app.request(`${base}/maps/${cityHex.childMapId}`)).json();
     expect(city.map.name).toBe('Brindlemark');
     expect(city.breadcrumbs.map((c: { name: string }) => c.name)).toEqual([
       'The Known World',
@@ -28,11 +30,11 @@ describe('api', () => {
   });
 
   it('toggles fog via PATCH', async () => {
-    const { app } = await setup();
-    const { id } = await (await app.request('/api/maps/root')).json();
-    const world = await (await app.request(`/api/maps/${id}`)).json();
+    const { app, base } = await setup();
+    const { id } = await (await app.request(`${base}/maps/root`)).json();
+    const world = await (await app.request(`${base}/maps/${id}`)).json();
     const hex = world.hexes[0];
-    const res = await app.request(`/api/hexes/${hex.id}`, {
+    const res = await app.request(`${base}/hexes/${hex.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ revealed: true }),
       headers: { 'content-type': 'application/json' },
@@ -41,12 +43,12 @@ describe('api', () => {
   });
 
   it('rejects malformed city imports and accepts valid ones', async () => {
-    const { app } = await setup();
-    const { id } = await (await app.request('/api/maps/root')).json();
-    const world = await (await app.request(`/api/maps/${id}`)).json();
+    const { app, base } = await setup();
+    const { id } = await (await app.request(`${base}/maps/root`)).json();
+    const world = await (await app.request(`${base}/maps/${id}`)).json();
     const free = world.hexes.find((h: { childMapId: number | null }) => !h.childMapId);
     const post = (body: unknown) =>
-      app.request('/api/import/city', {
+      app.request(`${base}/import/city`, {
         method: 'POST',
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },

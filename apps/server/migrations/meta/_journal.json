@@ -8,6 +8,20 @@
       "when": 1796701956806,
       "tag": "0000_loose_landau",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796741961955,
+      "tag": "0001_slippery_the_renegades",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796741966048,
+      "tag": "0002_backfill_default_world",
+      "breakpoints": true
     }
   ]
 }

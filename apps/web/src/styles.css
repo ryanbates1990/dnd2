@@ -85,6 +85,26 @@ main {
   border-radius: 4px;
   padding: 0.4rem;
 }
+.history {
+  border-left: 1px solid #2a2a33;
+  padding: 1rem;
+  overflow: auto;
+}
+.history ol {
+  list-style: none;
+  padding: 0;
+}
+.history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #2a2a33;
+}
+.history li > span {
+  flex: 1 1 100%;
+}
 .muted {
   color: #888894;
 }
