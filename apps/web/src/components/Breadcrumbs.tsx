@@ -1,19 +1,52 @@
+import { useState } from 'react';
 import type { Crumb } from '@dnd/shared';
 
 export function Breadcrumbs({
   crumbs,
   onNavigate,
+  onRename,
 }: {
   crumbs: Crumb[];
   onNavigate: (id: number) => void;
+  /** When given, the current map's name gets a rename control. */
+  onRename?: (name: string) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+
+  const current = crumbs[crumbs.length - 1];
+  const finish = (value: string, commit: boolean) => {
+    setEditing(false);
+    const name = value.trim();
+    if (commit && name && current && name !== current.name) onRename?.(name);
+  };
+
   return (
     <nav className="breadcrumbs" aria-label="Map hierarchy">
       {crumbs.map((c, i) => (
         <span key={c.mapId}>
           {i > 0 && <span className="sep"> › </span>}
           {i === crumbs.length - 1 ? (
-            <strong>{c.name}</strong>
+            editing ? (
+              <input
+                aria-label="Map name"
+                autoFocus
+                defaultValue={c.name}
+                onBlur={(e) => finish(e.target.value, true)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') finish(e.currentTarget.value, true);
+                  if (e.key === 'Escape') finish('', false);
+                }}
+              />
+            ) : (
+              <>
+                <strong>{c.name}</strong>
+                {onRename && (
+                  <button className="link" aria-label="Rename map" onClick={() => setEditing(true)}>
+                    ✎
+                  </button>
+                )}
+              </>
+            )
           ) : (
             <button className="link" onClick={() => onNavigate(c.mapId)}>
               {c.name}

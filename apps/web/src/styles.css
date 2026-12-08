@@ -110,6 +110,47 @@ main {
   border-radius: 4px;
   padding: 0.4rem;
 }
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.editor label,
+.editor fieldset label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.editor label.toggle {
+  flex-direction: row;
+}
+.editor fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid #2a2a33;
+  border-radius: 4px;
+}
+.editor input:not([type='checkbox']),
+.editor select,
+.generator input[type='number'] {
+  background: #1b1b23;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.35rem;
+}
+.error {
+  color: #ff9a9a;
+  margin: 0;
+}
+.breadcrumbs input {
+  background: #1b1b23;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.15rem 0.35rem;
+}
 .history {
   border-left: 1px solid #2a2a33;
   padding: 1rem;

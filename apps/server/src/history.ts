@@ -45,10 +45,15 @@ export class ConflictError extends Error {}
 export interface Tracker {
   insert<N extends TrackedName>(name: N, values: NewRow<N>): Promise<Row<N>>;
   insertMany<N extends TrackedName>(name: N, values: NewRow<N>[]): Promise<Row<N>[]>;
+  /**
+   * `expectedRev` is checked against the row as read inside the transaction; a mismatch throws
+   * `ConflictError` and rolls the whole mutation back.
+   */
   update<N extends TrackedName>(
     name: N,
     id: number,
     set: Partial<NewRow<N>>,
+    opts?: { expectedRev?: number },
   ): Promise<Row<N> | undefined>;
 }
 
@@ -133,10 +138,13 @@ export function createHistory(db: Db, opts: { maxChangesets?: number } = {}) {
         async insertMany(name, values) {
           return insertTracked(tx, record, name, values) as never;
         },
-        async update(name, id, set) {
+        async update(name, id, set, opts) {
           const t: AnyTable = TRACKED[name];
           const before = (await tx.select().from(t).where(eq(t.id, id)).limit(1))[0];
           if (!before) return undefined;
+          if (opts?.expectedRev !== undefined && opts.expectedRev !== before.rev) {
+            throw new ConflictError(`${name} ${id} was changed since revision ${opts.expectedRev}`);
+          }
           const [after] = (await tx
             .update(t)
             .set({ ...set, rev: sql`${t.rev} + 1` })

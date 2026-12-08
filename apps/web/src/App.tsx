@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HexDto, HexPatch, MapDetailDto } from '@dnd/shared';
+import type { CreateBlankMapRequest, HexDto, HexPatch, MapDetailDto } from '@dnd/shared';
 import { api } from './api';
+import { BlankMapForm } from './components/BlankMapForm';
 import { Breadcrumbs } from './components/Breadcrumbs';
 import { CityGenerator } from './components/CityGenerator';
 import { DistrictPanel } from './components/DistrictPanel';
@@ -53,6 +54,23 @@ export function App() {
         (old) =>
           old && { ...old, hexes: old.hexes.map((h) => (h.id === updated.id ? updated : h)) },
       );
+      void qc.invalidateQueries({ queryKey: ['history'] });
+    },
+  });
+
+  // Renaming changes names shown on ancestors and descendants too, so refetch everything.
+  const rename = useMutation({
+    mutationFn: (args: { id: number; name: string; expectedRev: number }) =>
+      api.patchMap(args.id, { name: args.name, expectedRev: args.expectedRev }),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+
+  const blankMap = useMutation({
+    mutationFn: ({ hexId, req }: { hexId: number; req: CreateBlankMapRequest }) =>
+      api.createBlankMap(hexId, req),
+    onSuccess: ({ mapId }) => {
+      void qc.invalidateQueries();
+      setMap(mapId);
     },
   });
 
@@ -105,6 +123,9 @@ export function App() {
     footprint.every((h) => h.childMapId == null) &&
     !playerView &&
     (info.kind === 'world' || info.kind === 'region');
+  // A hex of a city map can open a blank district map (cities themselves are generated).
+  const canCreateBlank =
+    selected != null && selected.childMapId == null && !playerView && info.kind === 'city';
   const imported = (newMapId: number) => {
     void qc.invalidateQueries();
     setMap(newMapId);
@@ -113,7 +134,15 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <Breadcrumbs crumbs={breadcrumbs} onNavigate={setMap} />
+        <Breadcrumbs
+          crumbs={breadcrumbs}
+          onNavigate={setMap}
+          onRename={
+            playerView
+              ? undefined
+              : (name) => rename.mutate({ id: info.id, name, expectedRev: info.rev })
+          }
+        />
         <label className="toggle">
           <input
             type="checkbox"
@@ -161,8 +190,17 @@ export function App() {
             hex={selected}
             playerView={playerView}
             onPatch={(id, p) => patch.mutate({ id, patch: p })}
+            onEdit={async (id, p) => void (await patch.mutateAsync({ id, patch: p }))}
             onEnter={(h) => void enter(h)}
           >
+            {canCreateBlank && (
+              <BlankMapForm
+                key={selected.id}
+                kind="district"
+                defaultSize={{ width: 12, height: 12 }}
+                onCreate={(req) => blankMap.mutate({ hexId: selected.id, req })}
+              />
+            )}
             {districts.data && (
               <DistrictPanel
                 data={districts.data}

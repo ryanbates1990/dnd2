@@ -4,11 +4,14 @@ import type {
   CitySpec,
   CitySpecInput,
   CitySpecKey,
+  CreateBlankMapRequest,
   HexDto,
   HexPatch,
   JobDetailDto,
   JobDto,
   MapDetailDto,
+  MapDto,
+  MapPatch,
   WorldDto,
 } from '@dnd/shared';
 
@@ -77,6 +80,10 @@ export const api = {
     (await post<{ spec: CitySpec }>('/generate/city/spec', req)).spec,
   rerollSpec: async (req: { spec: CitySpec; keys: CitySpecKey[]; seed?: number }) =>
     (await post<{ spec: CitySpec }>('/generate/city/spec/reroll', req)).spec,
+  patchMap: async (id: number, patch: MapPatch) =>
+    request<MapDto>(await w(`/maps/${id}`), { method: 'PATCH', body: JSON.stringify(patch) }),
+  createBlankMap: (hexId: number, req: CreateBlankMapRequest) =>
+    post<{ mapId: number }>(`/hexes/${hexId}/map`, req),
   createRegion: (hexId: number) => post<{ mapId: number }>(`/hexes/${hexId}/region`),
   createCityJob: (req: { hexId: number; extraHexIds?: number[]; spec: CitySpec }) =>
     post<CityJobResponse>('/jobs/city', req),

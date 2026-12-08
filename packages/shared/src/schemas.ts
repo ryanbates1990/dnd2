@@ -95,10 +95,28 @@ export const HexPatchSchema = z.object({
   label: z.string().nullable().optional(),
   notes: z.string().optional(),
   dmNotes: z.string().optional(),
+  /** Replaces the hex's point of interest; `null` removes it. */
+  poi: PoiSchema.nullable().optional(),
   /** If set, the write is rejected (409) unless the hex is still at this revision. */
   expectedRev: z.number().int().optional(),
 });
 export type HexPatch = z.infer<typeof HexPatchSchema>;
+
+export const MapPatchSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  summary: z.string().optional(),
+  /** If set, the write is rejected (409) unless the map is still at this revision. */
+  expectedRev: z.number().int().optional(),
+});
+export type MapPatch = z.infer<typeof MapPatchSchema>;
+
+/** Create an empty child map under a hex. The kind follows from the hex's own map. */
+export const CreateBlankMapRequestSchema = z.object({
+  width: z.number().int().min(1).max(40).optional(),
+  height: z.number().int().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(100).optional(),
+});
+export type CreateBlankMapRequest = z.infer<typeof CreateBlankMapRequestSchema>;
 
 export const SavePointRequestSchema = z.object({ label: z.string().min(1).max(100) });
 export const RollbackRequestSchema = z.object({ toSeq: z.number().int().min(0) });
@@ -161,6 +179,8 @@ export interface CityMarkerDto {
 
 export interface MapDto {
   id: number;
+  /** Bumped on every write; pass back as `expectedRev` to detect concurrent edits. */
+  rev: number;
   name: string;
   kind: MapKind;
   width: number;

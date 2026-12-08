@@ -4,7 +4,16 @@ import { resolveEnterTarget } from './navigation';
 import { makeHex } from './test/fixtures';
 
 const city = (hexes: ReturnType<typeof makeHex>[]): MapDetailDto => ({
-  map: { id: 5, name: 'Hamlet', kind: 'city', width: 2, height: 1, parentHexId: 1, summary: '' },
+  map: {
+    id: 5,
+    rev: 1,
+    name: 'Hamlet',
+    kind: 'city',
+    width: 2,
+    height: 1,
+    parentHexId: 1,
+    summary: '',
+  },
   hexes,
   breadcrumbs: [],
 });

@@ -2,6 +2,8 @@ import { type Context, Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { z } from 'zod';
 import {
+  CreateBlankMapRequestSchema,
+  MapPatchSchema,
   CreateCityJobRequestSchema,
   CreateDistrictJobRequestSchema,
   HexPatchSchema,
@@ -84,6 +86,43 @@ export function createApp(repo: Repo) {
     const result = await repo.createRegion(worldId, id);
     if (typeof result === 'object') return c.json({ error: result.error }, 404);
     return c.json({ mapId: result }, 201);
+  });
+
+  /** Create an empty child map (region under a world hex, district under a city hex). */
+  world.post('/hexes/:id/map', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const text = await c.req.text();
+    let json: unknown = {};
+    if (text.trim()) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        return c.json({ error: 'Invalid JSON' }, 400);
+      }
+    }
+    const parsed = CreateBlankMapRequestSchema.safeParse(json);
+    if (!parsed.success) return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400);
+    const result = await repo.createBlankChild(worldId, id, parsed.data);
+    if (typeof result === 'object') {
+      const status = { not_found: 404, conflict: 409, invalid: 422 } as const;
+      return c.json({ error: result.error }, status[result.kind]);
+    }
+    return c.json({ mapId: result }, 201);
+  });
+
+  world.patch('/maps/:id', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const parsed = MapPatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Invalid body', issues: parsed.error.issues }, 400);
+    const result = await repo.patchMap(worldId, id, parsed.data);
+    if ('error' in result) {
+      return result.error === 'conflict'
+        ? c.json({ error: 'Map was changed by someone else; reload and retry' }, 409)
+        : c.json({ error: 'Map not found' }, 404);
+    }
+    return c.json(result);
   });
 
   /** Import a generated city (output of a generation skill) under a hex. */

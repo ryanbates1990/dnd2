@@ -1,5 +1,8 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
+  type CreateBlankMapRequest,
+  type MapPatch,
+  CHILD_KIND,
   type CityImport,
   type CityMarkerDto,
   type CityOverviewImport,
@@ -30,7 +33,7 @@ import {
   relativeCentroid,
 } from '@dnd/shared';
 import type { Db } from './db/db';
-import { type Tracker, createHistory } from './history';
+import { ConflictError, type Tracker, createHistory } from './history';
 import {
   type GenerationJobRow,
   type HexRow,
@@ -46,6 +49,7 @@ import {
 
 const toMapDto = (m: MapRow): MapDto => ({
   id: m.id,
+  rev: m.rev,
   name: m.name,
   kind: m.kind,
   width: m.width,
@@ -141,17 +145,30 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
         .limit(1)
     )[0]?.hex;
 
+  const childDto = (m: MapRow): HexChildDto => ({
+    id: m.id,
+    name: m.name,
+    kind: m.kind,
+    districtCount: m.kind === 'city' ? districtCountOf(m.spec) : null,
+  });
+
   const getHexDto = async (worldId: number, id: number): Promise<HexDto | null> => {
     const row = (
       await db
-        .select({ hex: hexes, data: entities.data })
+        .select({ hex: hexes, data: entities.data, mapKind: maps.kind })
         .from(hexes)
         .innerJoin(maps, eq(maps.id, hexes.mapId))
         .leftJoin(entities, eq(entities.id, hexes.entityId))
         .where(and(eq(hexes.id, id), eq(maps.worldId, worldId)))
         .limit(1)
     )[0];
-    return row ? toHexDto(row.hex, row.data) : null;
+    if (!row) return null;
+    // Same extras as `getMapDetail`, so a patched hex doesn't lose its child link or city dots.
+    const childRow =
+      row.hex.childMapId == null ? undefined : await getMapRow(worldId, row.hex.childMapId);
+    const child = childRow ? childDto(childRow) : undefined;
+    const cities = row.mapKind === 'world' ? await markersFor(worldId, child) : undefined;
+    return toHexDto(row.hex, row.data, { child, cities });
   };
 
   async function listWorlds(): Promise<WorldDto[]> {
@@ -215,29 +232,15 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
             .from(maps)
             .where(and(eq(maps.worldId, worldId), inArray(maps.id, childIds)))
         : [];
-    const children = new Map<number, HexChildDto>(
-      childRows.map((m) => [
-        m.id,
-        {
-          id: m.id,
-          name: m.name,
-          kind: m.kind,
-          districtCount: m.kind === 'city' ? districtCountOf(m.spec) : null,
-        },
-      ]),
-    );
+    const children = new Map<number, HexChildDto>(childRows.map((m) => [m.id, childDto(m)]));
 
     // World map: for each region hex, mark the cities inside it (centred on their footprint).
     const markers = new Map<number, CityMarkerDto[]>();
     if (map.kind === 'world') {
       for (const { hex } of rows) {
         const child = hex.childMapId == null ? undefined : children.get(hex.childMapId);
-        if (!child) continue;
-        if (child.kind === 'city') {
-          markers.set(hex.id, [{ id: child.id, name: child.name, dx: 0, dy: 0 }]);
-        } else if (child.kind === 'region') {
-          markers.set(hex.id, await cityMarkers(worldId, child.id));
-        }
+        const found = await markersFor(worldId, child);
+        if (found) markers.set(hex.id, found);
       }
     }
 
@@ -251,6 +254,17 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
       ),
       breadcrumbs: await breadcrumbs(worldId, mapId),
     };
+  }
+
+  /** City dots for a world hex: the city itself, or every city placed on its region map. */
+  async function markersFor(
+    worldId: number,
+    child: HexChildDto | undefined,
+  ): Promise<CityMarkerDto[] | undefined> {
+    if (!child) return undefined;
+    if (child.kind === 'city') return [{ id: child.id, name: child.name, dx: 0, dy: 0 }];
+    if (child.kind === 'region') return cityMarkers(worldId, child.id);
+    return undefined;
   }
 
   /** Cities placed on a region map, positioned by the centre of their footprint. */
@@ -301,13 +315,37 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     const hex = await getHexRow(worldId, hexId);
     if (!hex) return { error: `Hex ${hexId} not found` };
     if (hex.childMapId != null) return hex.childMapId;
+    const made = await createBlankChild(worldId, hexId, {});
+    return typeof made === 'number' ? made : { error: made.error };
+  }
+
+  /**
+   * Creates an empty child map under a hex. The kind is the next one down from the hex's own map
+   * (world → region, city → district). Blank cities are refused: a city's footprints come from
+   * `district` names that only generation assigns, so an empty one couldn't be entered.
+   */
+  async function createBlankChild(
+    worldId: number,
+    hexId: number,
+    args: CreateBlankMapRequest,
+  ): Promise<number | { error: string; kind: 'not_found' | 'conflict' | 'invalid' }> {
+    const hex = await getHexRow(worldId, hexId);
+    if (!hex) return { error: `Hex ${hexId} not found`, kind: 'not_found' };
+    if (hex.childMapId != null) return { error: 'Hex already has a child map', kind: 'conflict' };
+    const parent = await getMapRow(worldId, hex.mapId);
+    const childKind = parent && CHILD_KIND[parent.kind];
+    if (!childKind) return { error: 'Maps of this kind have no child maps', kind: 'invalid' };
+    if (childKind !== 'region' && childKind !== 'district') {
+      return { error: 'Blank city maps are not supported; generate one instead', kind: 'invalid' };
+    }
+    const isRegion = childKind === 'region';
     return createMap(worldId, {
-      name: hex.label ?? `Region ${hex.q},${hex.r}`,
-      kind: 'region',
-      width: 16,
-      height: 12,
+      name: args.name ?? hex.label ?? `${isRegion ? 'Region' : 'District'} ${hex.q},${hex.r}`,
+      kind: childKind,
+      width: args.width ?? (isRegion ? 16 : 12),
+      height: args.height ?? 12,
       parentHexId: hexId,
-      fillTerrain: hex.terrain === 'water' ? 'water' : 'plains',
+      fillTerrain: isRegion ? (hex.terrain === 'water' ? 'water' : 'plains') : 'street',
     });
   }
 
@@ -427,25 +465,81 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     const set: Partial<NewHexRow> = {};
     if (patch.revealed !== undefined) set.revealed = patch.revealed;
     if (patch.terrain !== undefined) set.terrain = patch.terrain;
-    if (patch.label !== undefined) set.label = patch.label;
+    // An empty label means "no label".
+    if (patch.label !== undefined) set.label = patch.label?.trim() ? patch.label : null;
     if (patch.notes !== undefined) set.notes = patch.notes;
     if (patch.dmNotes !== undefined) set.dmNotes = patch.dmNotes;
 
     const keys = Object.keys(set);
-    if (keys.length > 0) {
-      if (keys.length === 1 && keys[0] === 'revealed') {
-        // Play-time state: plain write, no history entry, so a session of fog-of-war toggles
-        // can't push real edits out of the retained window.
-        await db
-          .update(hexes)
-          .set({ revealed: set.revealed!, rev: row.rev + 1 })
-          .where(eq(hexes.id, id));
-      } else {
-        const where = row.label ?? `${row.q},${row.r}`;
-        await history.mutate(worldId, `Edit hex ${where}`, (t) => t.update('hexes', id, set));
+    const poiChange = patch.poi !== undefined;
+    if (keys.length === 1 && keys[0] === 'revealed' && !poiChange) {
+      // Play-time state: plain write, no history entry, so a session of fog-of-war toggles
+      // can't push real edits out of the retained window.
+      await db
+        .update(hexes)
+        .set({ revealed: set.revealed!, rev: row.rev + 1 })
+        .where(eq(hexes.id, id));
+    } else if (keys.length > 0 || poiChange) {
+      const where = row.label ?? `${row.q},${row.r}`;
+      try {
+        await history.mutate(worldId, `Edit hex ${where}`, async (t) => {
+          const poi = patch.poi;
+          if (poi === null) {
+            set.entityId = null;
+          } else if (poi) {
+            const data = JSON.stringify(poi);
+            if (row.entityId != null) {
+              await t.update('entities', row.entityId, { name: poi.name, data });
+            } else {
+              const e = await t.insert('entities', { worldId, type: 'poi', name: poi.name, data });
+              set.entityId = e.id;
+            }
+          }
+          // Always touch the hex (even for a POI-only edit) so its `rev` moves and the
+          // expectedRev check runs against the row as read inside this transaction.
+          await t.update('hexes', id, set, { expectedRev: patch.expectedRev });
+        });
+      } catch (e) {
+        if (e instanceof ConflictError) return { error: 'conflict' };
+        throw e;
       }
     }
     return (await getHexDto(worldId, id))!;
+  }
+
+  async function patchMap(
+    worldId: number,
+    id: number,
+    patch: MapPatch,
+  ): Promise<MapDto | { error: 'not_found' | 'conflict' }> {
+    const row = await getMapRow(worldId, id);
+    if (!row) return { error: 'not_found' };
+    const set: Partial<MapRow> = {};
+    if (patch.name !== undefined) set.name = patch.name;
+    if (patch.summary !== undefined) set.summary = patch.summary;
+    if (set.name !== undefined && row.spec) {
+      // A city's stored spec carries its name too (prompts and district counts read it).
+      try {
+        set.spec = JSON.stringify({ ...JSON.parse(row.spec), name: set.name });
+      } catch {
+        // Unparseable spec: leave it as is.
+      }
+    }
+    if (Object.keys(set).length === 0) {
+      if (patch.expectedRev !== undefined && patch.expectedRev !== row.rev) {
+        return { error: 'conflict' };
+      }
+      return toMapDto(row);
+    }
+    try {
+      const { result } = await history.mutate(worldId, `Edit map: ${row.name}`, (t) =>
+        t.update('maps', id, set, { expectedRev: patch.expectedRev }),
+      );
+      return toMapDto(result!);
+    } catch (e) {
+      if (e instanceof ConflictError) return { error: 'conflict' };
+      throw e;
+    }
   }
 
   // ---- Generation jobs (infrastructure: not part of the undo history) ----
@@ -669,6 +763,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     getMapDetail,
     resolveFootprint,
     createRegion,
+    createBlankChild,
+    patchMap,
     createMap,
     importCity,
     importCityOverview,

@@ -52,9 +52,66 @@ World → Region → City → District. Only the district map is explored hex by
 - [ ] Multi-select polish: drag/paint selection, show a suggested footprint size from the city size (hamlet 1 up to metropolis ~12), and a way to extend or shrink a footprint after generation
 - [ ] Generate a district from several hexes of a city map (pick the hexes, generate, enter), the same way cities are placed. Today districts come from the overview's anchors plus nearest-cell assignment, so the DM can't choose a district's shape or add one later.
 - [ ] Parameterized district generation, like `CitySpec`: a `DistrictSpec` (character, affluence, density, themes, landmarks) with a seeded roller, pin and reroll, and a "Plan district…" form, instead of only the values inherited from the city spec
-- [ ] More sensible district-layer layouts: the interior map is currently a sparse list of cells over plain street. Wants coherent blocks, a street network, plazas and open ground that fit the district's character and density, walls and water in the right place, and POIs spread sensibly (a procedural base layer the model dresses, or tighter prompt rules)
+- [ ] More sensible district-layer layouts: the interior map is currently a sparse list of cells over plain street. Wants coherent blocks, a street network, plazas and open ground that fit the district's character and density, walls and water in the right place, and POIs spread sensibly (a procedural base layer the model dresses, or tighter prompt rules). Overlaps Milestone 1.5: every hex must be interesting, so streets stop being cells.
 - [ ] District side panel shares colours with the map and highlights the hovered footprint; inspector shows the hovered group's name and summary on non-leaf maps
 - [ ] Retrofit tool: insert a region above an existing city that was created before the region level existed
+
+## Milestone 1.5 — Below the district: hex contents, buildings, dungeons
+
+Full drill-down: World → Region → City → District (hex map) → **hex block view** (square grid of buildings) → **building view** (finer battle-map grid). Dungeons sit beside this chain and can hang off a building, a hex, or the ground below either. These are not built yet, but earlier work (district prompts, `hexes` schema, `MapKind`, entities, history) should leave room for them.
+
+Authoring principle: **AI fills in, the DM steers.** At every level the DM can seed (give themes, POIs, NPC hooks before generating), pin (keep a field and reroll the rest), and edit afterwards. Generation is lazy and per-level (nothing below a hex exists until the DM opens it) and always optional. A level that can only be generated and not edited or seeded is unfinished.
+
+### Prerequisite: in-app editing
+
+- [x] Edit label, terrain, notes and POI on any hex (Edit form, one Save is one undoable version, `expectedRev` checked inside the transaction); rename any map; create a blank district under a city-map hex (regions already come blank on entering a world hex). All writes go through `history.mutate`.
+- [ ] Editing follow-ups: terrain paint brush (click/drag across hexes, one stroke is one version), blank city maps (needs a way to define districts by hand), editing a city's `district` membership, surfacing a concurrent-edit conflict on map rename, an inline "undo last edit" after Save.
+
+### Hex contents (district level)
+
+- [ ] Every district hex is interesting: no filler "road" hexes. Each hex gets a character (e.g. fishmonger's row, temple close, tenement warren) plus zero or more POIs. Roads, walls and water become edge or decoration data, not cells. This changes the `district@2` prompt rules and the sparse-cell import (cells not listed are currently plain street).
+- [ ] Hex seeding: before generating a hex, the DM can supply POIs, themes, NPCs or an adventure hook ("a smuggler's cellar under the tannery"); the generator keeps them and fills the rest. Same pin/reroll model as `CitySpec`.
+- [ ] Hex-level fields: `character`, tags, short summary, POI list (name, kind, DM-only secret, optional link to a building). These stay on the hex row for now.
+
+### Block view (square grid of buildings)
+
+- [ ] New map kind and a square-grid renderer (the hex renderer and `rectangleGrid` are hex-specific). Opens when a district hex is clicked, replacing the current inspector-only click.
+- [ ] "Typical building" concept: a per-hex (or per-district) archetype with a default description and look. Only POIs are materialised as individual buildings; every other cell is typical and costs nothing to generate. Clicking a typical building shows the archetype, and can promote it to a real building (name, notes, generate its interior).
+- [ ] Tooltips: hover a building for its name and short description (DM-only parts hidden in player view). Descriptions come from the archetype or the POI.
+- [ ] Layout: streets, plazas and building footprints (a building may span several cells) come from a procedural base layer; the model names and dresses it instead of drawing coordinates.
+
+### Building view (battle-map grid)
+
+- [ ] Finer square grid (a "battle map" scale), generated on demand when a building is opened: rooms, doors, stairs, features. Typical buildings get a stock floor plan from the archetype so the DM is never blocked.
+- [ ] In-app editing: move/rename rooms, add features, place NPCs and items. Builds on the in-app editing prerequisite above.
+- [ ] Generation approach: models draw spatial layouts poorly, so prefer a procedural layout (room-packing from a building archetype) with the model supplying names, contents and hooks. Same split as the district layout item above.
+
+### Contents: NPCs, items, dungeons
+
+- [ ] Buildings, rooms and hexes can hold NPCs and items. Reuse the `entities` table; add a generic location reference (map, cell or building, room) so entities are not tied to one map kind.
+- [ ] Dungeon concept: a single-level map with rooms, connections and entrances (multiple levels are deferred, see Later). It can be a cellar or cave below a hex or building, or a standalone site on the region map. Needs its own layout model (room-and-corridor graph on a grid) and entrance/exit links to the surface map.
+- [ ] Dungeon generation: the same seed, pin and reroll flow (theme, size, inhabitants, loot level, hooks), a `DungeonSpec`, prompt and import schema. Keyed rooms (read-aloud text, monsters, traps, treasure, secrets), all DM-only fields hidden in player view.
+- [ ] Link story seeds and hooks to a hex, building, room or dungeon so they show up when the party gets there.
+
+### Open questions (to settle before building)
+
+Decided:
+
+- Scale changes at every layer and only matters from the district layer down. A district hex is about 500×500 ft.
+- Clicking a typical building offers to generate an interior on the spot: a small set of rooms with a very canned description. A real (POI) building gets a fuller generation.
+- The party marker does not come before this milestone.
+- In-app editing comes before this milestone (first item below).
+- POIs stay on the hex row for now; reconsider a shared place table if that proves awkward.
+- Block and building edits and generation are undoable, through `history.mutate` like everything else.
+- Fog of war is not a concern for the new levels; revisit later.
+- Floors are deferred (see Later): a building is one map for now. Keep the data model open to adding floors, but don't design them yet.
+
+- The district hex map is mostly a menu into block views. Hex notes stay descriptive (character, summary, POIs) but are not the main interaction.
+- Block grid is 20×20 cells inside a 500 ft hex, so one cell is 25 ft. The building view uses 5 ft squares (a cell is 5×5 squares).
+
+Still open:
+
+- Building footprints on the block grid: a typical building is probably 1–2 cells wide (25–50 ft), larger ones more. Confirm the sizes once the archetypes are written.
 
 ## Milestone 2 — Hex crawling tools
 
@@ -62,16 +119,17 @@ World → Region → City → District. Only the district map is explored hex by
 - [ ] Random encounter roller driven by terrain + tags + encounter rate
 - [ ] Reveal modes: reveal single hex, reveal radius around party
 - [ ] Entity pages (NPCs, shops, factions) with links from hexes
-- [ ] Edit terrain/labels/POIs in-app; create blank maps
+- In-app editing (terrain, labels, POIs, blank maps) moved to the start of Milestone 1.5
 
 ## Milestone 3 — Story-building mode
 
-- [ ] Zoom into a building/room: scene editor with DM-controlled details
+- [ ] Zoom into a building/room: scene editor with DM-controlled details (the map side of this is now under Milestone 1.5; this item is the scene editing on top)
 - [ ] Scene cards: read-aloud text, NPCs present, hooks, secrets, exits
 - [ ] Improv aids: "what's in this room", name generator, rumor table
 
 ## Later
 
+- [ ] Floors: multi-floor buildings (upper storeys, cellars) with stairs linking them, and multi-level dungeons. Deferred from Milestone 1.5; open question is one map per floor vs one stacked map.
 - [ ] AI-generated imagery (maps, portraits, scene art) + asset gallery
 - [ ] Second-screen player display (separate window / URL)
 - [ ] Session log + world-event timeline, faction clocks
