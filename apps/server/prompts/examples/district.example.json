@@ -1,0 +1,32 @@
+{
+  "summary": "Cramped lanes behind the docks, loud by day and watchful by night.",
+  "width": 8,
+  "height": 6,
+  "hexes": [
+    {
+      "col": 3,
+      "row": 2,
+      "terrain": "plaza",
+      "label": "Net Market",
+      "notes": "Fishwives shout prices over each other.",
+      "poi": {
+        "kind": "shop",
+        "name": "Marra's Net & Twine",
+        "description": "Marra, broad-shouldered and sharp-tongued, mends nets and hears everything.",
+        "secret": "Marra passes messages for smugglers in the knots of her nets."
+      }
+    },
+    {
+      "col": 5,
+      "row": 4,
+      "terrain": "building",
+      "label": "The Drowned Rat",
+      "poi": {
+        "kind": "tavern",
+        "name": "The Drowned Rat",
+        "description": "A low taproom where dockhands drink away their wages."
+      }
+    },
+    { "col": 0, "row": 5, "terrain": "water", "notes": "The river's edge, slick with weed." }
+  ]
+}

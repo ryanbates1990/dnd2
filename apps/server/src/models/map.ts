@@ -17,6 +17,8 @@ export const maps = sqliteTable('maps', {
   parentHexId: integer('parent_hex_id').references((): AnySQLiteColumn => hexes.id, {
     onDelete: 'set null',
   }),
+  /** JSON `CitySpec` this map was generated from (city maps), so district passes can reuse it. */
+  spec: text('spec'),
   /** Bumped on every write; used for optimistic concurrency. */
   rev: integer('rev').notNull().default(0),
 });

@@ -1,0 +1,192 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  type CitySpec,
+  DISTRICT_GRID,
+  POI_KINDS,
+  SIZE_CONFIG,
+  TERRAINS,
+  type Terrain,
+} from '@dnd/shared';
+
+/**
+ * Builds the text a DM pastes into a model. Templates live in `apps/server/prompts/` as
+ * `<name>.v<N>.md`; bump the version (new file, update PROMPTS below) when a change would alter
+ * what the model is asked for, so stored jobs say which prompt produced them.
+ */
+
+const promptsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../prompts');
+
+export const PROMPTS = {
+  city_overview: {
+    version: 'city-overview@1',
+    template: 'city-overview.v1.md',
+    example: 'city-overview.example.json',
+  },
+  district: {
+    version: 'district@1',
+    template: 'district.v1.md',
+    example: 'district.example.json',
+  },
+} as const;
+export type PromptKind = keyof typeof PROMPTS;
+
+/** What both passes tile their maps with when a cell isn't listed. Matches `importCity`. */
+const FILL_TERRAIN: Terrain = 'street';
+
+export interface BuiltPrompt {
+  kind: PromptKind;
+  /** e.g. `city-overview@1`. Stored on the generation job. */
+  version: string;
+  prompt: string;
+  /** Grid the model was told to use; the import validates against it. */
+  width: number;
+  height: number;
+}
+
+export interface SeedText {
+  title: string;
+  text: string;
+}
+
+const cache = new Map<string, string>();
+const readAsset = (relative: string) => {
+  let text = cache.get(relative);
+  if (text === undefined) {
+    text = readFileSync(resolve(promptsDir, relative), 'utf8');
+    cache.set(relative, text);
+  }
+  return text;
+};
+
+/** Fills `{{name}}` slots in one pass, so inserted text is never re-scanned. */
+function fill(template: string, values: Record<string, string | number>): string {
+  const slots = new Set([...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]!));
+  const missing = [...slots].filter((s) => !(s in values));
+  if (missing.length > 0)
+    throw new Error(`Prompt template needs values for: ${missing.join(', ')}`);
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(values[key]));
+}
+
+const words = (id: string) => id.replaceAll('_', ' ');
+const bullets = (items: readonly string[]) => items.map((i) => `- ${i}`).join('\n');
+const range = ([min, max]: readonly [number, number]) =>
+  `${min.toLocaleString('en-US')}–${max.toLocaleString('en-US')}`;
+
+function describeSpec(spec: CitySpec): string {
+  const lines = [
+    `Name: ${spec.name}`,
+    `Climate: ${spec.climate}`,
+    `Size: ${spec.size} (roughly ${range(SIZE_CONFIG[spec.size].population)} people)`,
+    `Building density: ${spec.density}`,
+    `Affluence: ${spec.affluence}`,
+    `Type of place: ${words(spec.archetype)}`,
+    `What it is known for, and its recent history: ${spec.hook}`,
+  ];
+  if (spec.amenities.length > 0) {
+    lines.push('', 'Notable amenities:', bullets(spec.amenities));
+  }
+  if (spec.relics.length > 0) {
+    lines.push('', 'Relics and curiosities:', bullets(spec.relics));
+  }
+  return lines.join('\n');
+}
+
+const describeSeeds = (seeds: SeedText[] = []): string =>
+  seeds.length === 0
+    ? ''
+    : `## The DM's story seeds\n\nWork these in. They matter more than anything you invent.\n\n${seeds
+        .map((s) => `- **${s.title}**${s.text ? `: ${s.text}` : ''}`)
+        .join('\n')}\n\n`;
+
+const describeDistrict = (d: CitySpec['districts'][number]) =>
+  `**${d.name}** (${d.character} district): ${d.affluence}, ${d.density} buildings` +
+  (d.themes.length > 0 ? `. Themes: ${d.themes.join('; ')}` : '');
+
+const common = (width: number, height: number) => ({
+  width,
+  height,
+  maxCol: width - 1,
+  maxRow: height - 1,
+  fillTerrain: FILL_TERRAIN,
+  terrains: TERRAINS.map((t) => `\`${t}\``).join(', '),
+  poiKinds: POI_KINDS.map((k) => `\`${k}\``).join(', '),
+});
+
+const example = (file: string) =>
+  JSON.stringify(JSON.parse(readAsset(`examples/${file}`)), null, 2);
+
+/** Pass 1: the whole city, its district layout, and each district's anchor cell. */
+export function buildCityOverviewPrompt(
+  spec: CitySpec,
+  ctx: {
+    seeds?: SeedText[];
+    /** The world hex the city is placed on, for local colour. */
+    parent?: { terrain: Terrain; label?: string | null; notes?: string };
+  } = {},
+): BuiltPrompt {
+  const def = PROMPTS.city_overview;
+  const { width, height } = SIZE_CONFIG[spec.size];
+  const parent = ctx.parent
+    ? `## Where it sits\n\nThe settlement lies on a ${ctx.parent.terrain} hex of the world map` +
+      (ctx.parent.label ? `, marked "${ctx.parent.label}"` : '') +
+      (ctx.parent.notes ? `. Notes: ${ctx.parent.notes}` : '') +
+      '.\n\n'
+    : '';
+
+  const prompt = fill(readAsset(def.template), {
+    ...common(width, height),
+    spec: describeSpec(spec),
+    seeds: describeSeeds(ctx.seeds),
+    parent,
+    districts: bullets(spec.districts.map(describeDistrict)),
+    cellTarget: Math.round(width * height * 0.2),
+    poiTarget: spec.districts.length + spec.amenities.length + spec.relics.length,
+    example: example(def.example),
+  });
+  return { kind: 'city_overview', version: def.version, prompt, width, height };
+}
+
+/** Pass 2: the inside of one district, run once per district after the overview is imported. */
+export function buildDistrictPrompt(
+  spec: CitySpec,
+  districtIndex: number,
+  ctx: {
+    seeds?: SeedText[];
+    /** The summary the overview gave this district, if the overview has been imported. */
+    overviewSummary?: string;
+    /** Summaries of the other districts from the overview, by name. */
+    neighbourSummaries?: Record<string, string>;
+  } = {},
+): BuiltPrompt {
+  const district = spec.districts[districtIndex];
+  if (!district) throw new Error(`Spec has no district ${districtIndex}`);
+  const def = PROMPTS.district;
+  const { width, height } = DISTRICT_GRID[spec.size];
+
+  const others = spec.districts.filter((_, i) => i !== districtIndex);
+  const neighbours =
+    others.length === 0
+      ? ''
+      : `Other districts of ${spec.name}, for context (do not map them):\n\n${bullets(
+          others.map((d) => {
+            const summary = ctx.neighbourSummaries?.[d.name];
+            return `${describeDistrict(d)}${summary ? `. ${summary}` : ''}`;
+          }),
+        )}\n\n`;
+
+  const prompt = fill(readAsset(def.template), {
+    ...common(width, height),
+    spec: describeSpec(spec),
+    seeds: describeSeeds(ctx.seeds),
+    district: describeDistrict(district),
+    overviewSummary:
+      ctx.overviewSummary || 'no overview summary yet; design it from the description above.',
+    neighbours,
+    cellTarget: Math.round(width * height * 0.5),
+    poiTarget: Math.min(14, Math.max(4, Math.round(width * height * 0.2))),
+    example: example(def.example),
+  });
+  return { kind: 'district', version: def.version, prompt, width, height };
+}

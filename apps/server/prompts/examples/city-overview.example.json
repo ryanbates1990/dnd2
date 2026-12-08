@@ -1,0 +1,47 @@
+{
+  "name": "Hollowford",
+  "summary": "A river town whose ferry guild controls every crossing. Tension: the guild has raised tolls twice this year.",
+  "width": 10,
+  "height": 8,
+  "hexes": [
+    {
+      "col": 2,
+      "row": 3,
+      "terrain": "plaza",
+      "label": "Ferry Square",
+      "district": "The Landing",
+      "notes": "Ferry bells ring on the hour.",
+      "poi": {
+        "kind": "guild",
+        "name": "Ferrymen's Hall",
+        "description": "Stout stone hall where tolls are set and disputes judged.",
+        "secret": "The guildmaster skims a tenth of every toll."
+      }
+    },
+    {
+      "col": 7,
+      "row": 2,
+      "terrain": "building",
+      "label": "The Brass Lantern",
+      "district": "Hilltop Row",
+      "poi": {
+        "kind": "tavern",
+        "name": "The Brass Lantern",
+        "description": "Quiet, expensive, favoured by the families who own the hill."
+      }
+    },
+    { "col": 5, "row": 5, "terrain": "wall", "label": "Old Gate", "district": "The Landing" }
+  ],
+  "districts": [
+    {
+      "name": "The Landing",
+      "summary": "Docks, warehouses and the ferry guild's seat.",
+      "anchor": { "col": 2, "row": 3 }
+    },
+    {
+      "name": "Hilltop Row",
+      "summary": "Where the wealthy families live above the river smell.",
+      "anchor": { "col": 7, "row": 2 }
+    }
+  ]
+}

@@ -95,6 +95,15 @@ export const SIZE_CONFIG: Record<Size, SizeConfig> = {
   },
 };
 
+/** Grid for one district's interior map, by the size of the city it belongs to. */
+export const DISTRICT_GRID: Record<Size, { width: number; height: number }> = {
+  hamlet: { width: 6, height: 5 },
+  village: { width: 8, height: 6 },
+  town: { width: 10, height: 8 },
+  city: { width: 14, height: 12 },
+  metropolis: { width: 18, height: 14 },
+};
+
 const nonEmpty = z.string().trim().min(1);
 
 /** A resolved district: becomes one `district` child map in the second generation pass. */
