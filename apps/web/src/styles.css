@@ -1,0 +1,134 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #101015;
+  color: #e6e6ea;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid #2a2a33;
+}
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  min-height: 0;
+}
+.map {
+  overflow: auto;
+  padding: 0.5rem;
+}
+.summary {
+  margin: 0.25rem 0.5rem;
+  color: #b5b5c0;
+  font-size: 0.9rem;
+}
+.hexgrid {
+  width: 100%;
+  max-height: calc(100vh - 6rem);
+}
+.hex polygon {
+  stroke: #101015;
+  stroke-width: 1.5;
+  transition: filter 0.1s;
+}
+.hex:hover polygon {
+  filter: brightness(1.15);
+}
+.hex.selected polygon {
+  stroke: #ffd24a;
+  stroke-width: 3;
+}
+.hex-label {
+  fill: #111;
+  font-weight: 600;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #fff8;
+  stroke-width: 2px;
+}
+.hex text {
+  pointer-events: none;
+}
+.enter-dot {
+  fill: #ffd24a;
+  stroke: #111;
+  pointer-events: none;
+}
+.inspector {
+  border-left: 1px solid #2a2a33;
+  padding: 1rem;
+  overflow: auto;
+}
+.inspector h2 {
+  margin: 0 0 0.25rem;
+}
+.inspector textarea {
+  width: 100%;
+  background: #1b1b23;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.4rem;
+}
+.muted {
+  color: #888894;
+}
+.secret {
+  background: #2a1f1f;
+  padding: 0.5rem;
+  border-radius: 4px;
+}
+.row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+button {
+  background: #2d2d3a;
+  color: inherit;
+  border: 1px solid #44444f;
+  border-radius: 4px;
+  padding: 0.35rem 0.75rem;
+  cursor: pointer;
+}
+button:hover {
+  background: #3a3a4a;
+}
+button.link {
+  background: none;
+  border: none;
+  color: #8ab4ff;
+  padding: 0;
+}
+.breadcrumbs .sep {
+  color: #666;
+}
+.toggle {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.center {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+}
+.hex-label.fogged {
+  fill: #d0d0da;
+  stroke: #000a;
+}

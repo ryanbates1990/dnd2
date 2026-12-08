@@ -1,0 +1,83 @@
+{
+  "name": "Brindlemark",
+  "summary": "A river-port trading town built around a crumbling watchtower. Tension: the harbormaster's guild is quietly buying up every warehouse.",
+  "width": 7,
+  "height": 6,
+  "hexes": [
+    {
+      "q": 3,
+      "r": 2,
+      "terrain": "plaza",
+      "label": "Market Square",
+      "notes": "Stalls ring a dry fountain.",
+      "poi": {
+        "kind": "landmark",
+        "name": "The Dry Fountain",
+        "description": "A fountain that hasn't run in a decade; locals leave coins in it.",
+        "secret": "A hidden compartment beneath holds the old mayor's ledger."
+      }
+    },
+    {
+      "q": 2,
+      "r": 1,
+      "terrain": "building",
+      "label": "The Gilded Gull",
+      "poi": {
+        "kind": "tavern",
+        "name": "The Gilded Gull",
+        "description": "Loud, warm, smells of smoked eel. Sailors and smugglers share tables.",
+        "secret": "The barkeep, Orla, sells information to the harbormaster's guild."
+      }
+    },
+    {
+      "q": 4,
+      "r": 1,
+      "terrain": "building",
+      "label": "Fenwick's Curios",
+      "poi": {
+        "kind": "shop",
+        "name": "Fenwick's Curios",
+        "description": "Cluttered shop of salvage, trinkets, and the occasional minor magic item."
+      }
+    },
+    {
+      "q": 1,
+      "r": 3,
+      "terrain": "building",
+      "label": "Tidewatch Temple",
+      "poi": {
+        "kind": "temple",
+        "name": "Temple of the Tide",
+        "description": "Small shrine tended by a single worried priest.",
+        "secret": "The priest has noticed drowned figures walking the quay at night."
+      }
+    },
+    {
+      "q": 5,
+      "r": 3,
+      "terrain": "building",
+      "label": "Harbormaster's Hall",
+      "poi": {
+        "kind": "guild",
+        "name": "Harbormaster's Guild Hall",
+        "description": "Stone hall with a brass anchor over the door.",
+        "secret": "Cellar is stocked with crates of unmarked weapons."
+      }
+    },
+    { "q": 3, "r": 0, "terrain": "wall", "label": "North Gate" },
+    { "q": 0, "r": 5, "terrain": "water", "label": "The Quay" },
+    { "q": 1, "r": 5, "terrain": "water" },
+    {
+      "q": 4,
+      "r": 4,
+      "terrain": "park",
+      "label": "Old Watchtower Green",
+      "poi": {
+        "kind": "landmark",
+        "name": "The Leaning Watchtower",
+        "description": "Cracked tower; kids dare each other to climb it.",
+        "secret": "Its top room holds a signal lantern someone relights every new moon."
+      }
+    }
+  ]
+}
