@@ -174,3 +174,37 @@ describe('creating a blank child map', () => {
     expect((await hexNow(world0.map.id, free.id)).childMapId).toBeNull();
   });
 });
+
+describe('deleting a map', () => {
+  it('removes the map and everything nested in it, and frees the hex', async () => {
+    const { call, repo, worldId, world0, regionHex, detail, hexNow } = await setup();
+    const res = await call('DELETE', `/maps/${regionHex.childMapId}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ parentMapId: world0.map.id, deleted: 2 });
+    expect((await hexNow(world0.map.id, regionHex.id)).childMapId).toBeNull();
+    expect(await repo.getMapDetail(worldId, regionHex.childMapId!)).toBeNull();
+    expect((await detail(world0.map.id)).hexes).toHaveLength(world0.hexes.length);
+    // Freed: a new region can be made there.
+    expect((await call('POST', `/hexes/${regionHex.id}/region`)).status).toBe(201);
+  });
+
+  it('is one undoable version that restores maps, hexes and links', async () => {
+    const { call, repo, worldId, world0, regionHex, city, region, latestSeq, detail, hexNow } =
+      await setup();
+    await call('DELETE', `/maps/${regionHex.childMapId}`);
+    const undone = await repo.history.undo(worldId, await latestSeq());
+    expect(undone.ok).toBe(true);
+    expect((await hexNow(world0.map.id, regionHex.id)).childMapId).toBe(regionHex.childMapId);
+    expect((await detail(region.map.id)).hexes).toHaveLength(region.hexes.length);
+    const back = await detail(city.map.id);
+    expect(back.hexes).toHaveLength(city.hexes.length);
+    expect(back.map.parentHexId).toBe(city.map.parentHexId);
+    expect(back.hexes.filter((h) => h.poi).length).toBe(city.hexes.filter((h) => h.poi).length);
+  });
+
+  it('refuses the top-level map and unknown maps', async () => {
+    const { call, world0 } = await setup();
+    expect((await call('DELETE', `/maps/${world0.map.id}`)).status).toBe(422);
+    expect((await call('DELETE', '/maps/99999')).status).toBe(404);
+  });
+});

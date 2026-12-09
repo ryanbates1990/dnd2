@@ -133,6 +133,19 @@ export function createApp(repo: Repo, options: AppOptions = {}) {
     return c.json(result);
   });
 
+  /** Delete a generated map and everything nested in it, freeing its hex for something new. */
+  world.delete('/maps/:id', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const result = await repo.deleteMap(worldId, id);
+    if ('error' in result) {
+      return result.error === 'not_found'
+        ? c.json({ error: 'Map not found' }, 404)
+        : c.json({ error: 'The top-level map cannot be deleted' }, 422);
+    }
+    return c.json(result);
+  });
+
   /** Import a generated city (output of a generation skill) under a hex. */
   world.post('/import/city', async (c) => {
     const parsed = ImportCityRequestSchema.safeParse(await c.req.json().catch(() => null));

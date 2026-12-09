@@ -55,6 +55,12 @@ export interface Tracker {
     set: Partial<NewRow<N>>,
     opts?: { expectedRev?: number },
   ): Promise<Row<N> | undefined>;
+  /**
+   * Deletes rows, recording their images so undo can re-insert them. Undo re-inserts in the
+   * reverse of the order recorded, so delete rows that others point at last (hexes, then the
+   * maps they sit on, then entities), and clear circular links with `update` first.
+   */
+  deleteMany<N extends TrackedName>(name: N, ids: number[]): Promise<void>;
 }
 
 interface Meta {
@@ -152,6 +158,20 @@ export function createHistory(db: Db, opts: { maxChangesets?: number } = {}) {
             .returning()) as Record<string, unknown>[];
           await record([{ name, id, before, after: after! }]);
           return after as never;
+        },
+        async deleteMany(name, ids) {
+          const t: AnyTable = TRACKED[name];
+          for (let i = 0; i < ids.length; i += 100) {
+            const chunk = ids.slice(i, i + 100);
+            const before = (await tx.select().from(t).where(inArray(t.id, chunk))) as Record<
+              string,
+              unknown
+            >[];
+            await tx.delete(t).where(inArray(t.id, chunk));
+            await record(
+              before.map((row) => ({ name, id: row.id as number, before: row, after: null })),
+            );
+          }
         },
       };
 

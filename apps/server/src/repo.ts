@@ -828,7 +828,89 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     return result;
   }
 
+  /**
+   * Deletes a generated map with everything nested inside it (a city takes its districts), and
+   * frees the hex it hung from so something new can be created there. One undoable version.
+   * Returns the map to show next: the one the deleted map hung from.
+   */
+  async function deleteMap(
+    worldId: number,
+    mapId: number,
+  ): Promise<{ parentMapId: number; deleted: number } | { error: 'not_found' | 'invalid' }> {
+    const map = await getMapRow(worldId, mapId);
+    if (!map) return { error: 'not_found' };
+    if (map.parentHexId == null) return { error: 'invalid' }; // The root map can't be deleted.
+
+    // The map and every map below it, found through the hexes that open child maps.
+    const mapIds = new Set<number>([mapId]);
+    const queue = [mapId];
+    while (queue.length > 0) {
+      const kids = await db
+        .select({ id: hexes.childMapId })
+        .from(hexes)
+        .where(inArray(hexes.mapId, queue.splice(0)));
+      for (const { id } of kids) {
+        if (id != null && !mapIds.has(id)) {
+          mapIds.add(id);
+          queue.push(id);
+        }
+      }
+    }
+    const ids = [...mapIds];
+    const doomed = await db.select().from(hexes).where(inArray(hexes.mapId, ids));
+    const doomedIds = new Set(doomed.map((h) => h.id));
+    // Hexes elsewhere that open one of these maps (the parent hex, and any footprint siblings).
+    const openers = (await db.select().from(hexes).where(inArray(hexes.childMapId, ids))).filter(
+      (h) => !doomedIds.has(h.id),
+    );
+    const parentMapId = openers[0]?.mapId ?? (await getHexRow(worldId, map.parentHexId))?.mapId;
+    if (parentMapId == null) return { error: 'invalid' };
+
+    // POIs go too, unless a hex that survives still uses the entity.
+    const entityIds = [...new Set(doomed.flatMap((h) => (h.entityId == null ? [] : [h.entityId])))];
+    const sharedWithSurvivors = new Set<number>(
+      entityIds.length === 0
+        ? []
+        : (await db.select().from(hexes).where(inArray(hexes.entityId, entityIds)))
+            .filter((h) => !doomedIds.has(h.id))
+            .map((h) => h.entityId!),
+    );
+
+    await history.mutate(worldId, `Delete ${map.kind}: ${map.name}`, async (t) => {
+      // Break the circular links first, so undo can re-insert maps and hexes in any order.
+      for (const h of openers) await t.update('hexes', h.id, { childMapId: null });
+      for (const h of doomed)
+        if (h.childMapId != null) await t.update('hexes', h.id, { childMapId: null });
+      for (const id of ids) await t.update('maps', id, { parentHexId: null });
+      // Undo re-inserts in reverse: entities, then maps, then the hexes on them.
+      await t.deleteMany('hexes', [...doomedIds]);
+      await t.deleteMany('maps', ids);
+      await t.deleteMany(
+        'entities',
+        entityIds.filter((id) => !sharedWithSurvivors.has(id)),
+      );
+    });
+
+    // Jobs that built these maps are history now; untracked, so undo does not bring them back.
+    const stale = (
+      await db.select().from(generationJobs).where(eq(generationJobs.worldId, worldId))
+    )
+      .filter((j) => {
+        try {
+          const made = (JSON.parse(j.params) as { mapId?: unknown }).mapId;
+          return typeof made === 'number' && mapIds.has(made);
+        } catch {
+          return false;
+        }
+      })
+      .map((j) => j.id);
+    if (stale.length > 0) await db.delete(generationJobs).where(inArray(generationJobs.id, stale));
+
+    return { parentMapId, deleted: ids.length };
+  }
+
   return {
+    deleteMap,
     listWorlds,
     createWorld,
     worldExists,

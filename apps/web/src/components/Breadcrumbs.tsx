@@ -5,11 +5,17 @@ export function Breadcrumbs({
   crumbs,
   onNavigate,
   onRename,
+  onDelete,
+  deleteWarning = 'its contents',
 }: {
   crumbs: Crumb[];
   onNavigate: (id: number) => void;
   /** When given, the current map's name gets a rename control. */
   onRename?: (name: string) => void;
+  /** When given, the current map gets a delete control (after a confirmation). */
+  onDelete?: () => void;
+  /** What the confirmation says goes with the map. */
+  deleteWarning?: string;
 }) {
   const [editing, setEditing] = useState(false);
 
@@ -43,6 +49,23 @@ export function Breadcrumbs({
                 {onRename && (
                   <button className="link" aria-label="Rename map" onClick={() => setEditing(true)}>
                     ✎
+                  </button>
+                )}
+                {onDelete && (
+                  <button
+                    className="link"
+                    aria-label="Delete map"
+                    title="Delete this map so it can be created again"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Delete "${c.name}" and ${deleteWarning}? You can undo this from History.`,
+                        )
+                      )
+                        onDelete();
+                    }}
+                  >
+                    🗑
                   </button>
                 )}
               </>

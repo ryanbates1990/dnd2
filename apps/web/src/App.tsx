@@ -76,6 +76,15 @@ export function App() {
     onSuccess: () => qc.invalidateQueries(),
   });
 
+  // Deleting a map frees its hex for something new; show the map it hung from.
+  const deleteMap = useMutation({
+    mutationFn: (id: number) => api.deleteMap(id),
+    onSuccess: ({ parentMapId }) => {
+      setMap(parentMapId);
+      void qc.invalidateQueries();
+    },
+  });
+
   const blankMap = useMutation({
     mutationFn: ({ hexId, req }: { hexId: number; req: CreateBlankMapRequest }) =>
       api.createBlankMap(hexId, req),
@@ -185,6 +194,16 @@ export function App() {
             playerView
               ? undefined
               : (name) => rename.mutate({ id: info.id, name, expectedRev: info.rev })
+          }
+          onDelete={
+            playerView || info.parentHexId == null ? undefined : () => deleteMap.mutate(info.id)
+          }
+          deleteWarning={
+            info.kind === 'world' || info.kind === 'region'
+              ? 'everything inside it'
+              : info.kind === 'city'
+                ? 'its districts'
+                : 'its contents'
           }
         />
         <label className="toggle">

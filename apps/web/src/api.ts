@@ -84,6 +84,10 @@ export const api = {
     (await post<{ spec: CitySpec }>('/generate/city/spec/reroll', req)).spec,
   patchMap: async (id: number, patch: MapPatch) =>
     request<MapDto>(await w(`/maps/${id}`), { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteMap: async (id: number) =>
+    request<{ parentMapId: number; deleted: number }>(await w(`/maps/${id}`), {
+      method: 'DELETE',
+    }),
   createBlankMap: (hexId: number, req: CreateBlankMapRequest) =>
     post<{ mapId: number }>(`/hexes/${hexId}/map`, req),
   createRegion: (hexId: number) => post<{ mapId: number }>(`/hexes/${hexId}/region`),
