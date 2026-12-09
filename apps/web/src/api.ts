@@ -1,10 +1,12 @@
 import type {
   ChangesetDto,
+  ExpandMode,
   CityDistrictsDto,
   CitySpec,
   CitySpecInput,
   CitySpecKey,
   CreateBlankMapRequest,
+  DistrictOverrides,
   HexDto,
   HexPatch,
   JobDetailDto,
@@ -85,16 +87,28 @@ export const api = {
   createBlankMap: (hexId: number, req: CreateBlankMapRequest) =>
     post<{ mapId: number }>(`/hexes/${hexId}/map`, req),
   createRegion: (hexId: number) => post<{ mapId: number }>(`/hexes/${hexId}/region`),
-  createCityJob: (req: { hexId: number; extraHexIds?: number[]; spec: CitySpec }) =>
-    post<CityJobResponse>('/jobs/city', req),
+  createCityJob: (req: {
+    hexId: number;
+    extraHexIds?: number[];
+    spec: CitySpec;
+    expand?: ExpandMode;
+  }) => post<CityJobResponse>('/jobs/city', req),
   submitResult: (jobId: number, text: string) =>
     post<{ mapId: number }>(`/jobs/${jobId}/result`, { text }),
 
   // Districts of a generated city.
   getDistricts: async (mapId: number) =>
     request<CityDistrictsDto>(await w(`/maps/${mapId}/districts`)),
-  createDistrictJob: (req: { parentJobId: number; districtIndex: number }) =>
-    post<CityJobResponse>('/jobs/district', req),
+  createDistrictJob: (req: {
+    parentJobId: number;
+    districtIndex: number;
+    overrides?: DistrictOverrides;
+  }) => post<CityJobResponse>('/jobs/district', req),
+
+  // The queue.
+  listJobs: async () => request<JobDto[]>(await w('/jobs')),
+  cancelJob: (id: number) => post<{ id: number; status: string }>(`/jobs/${id}/cancel`),
+  retryJob: (id: number) => post<{ id: number; status: string }>(`/jobs/${id}/retry`),
   getJob: async (id: number) => request<JobDetailDto>(await w(`/jobs/${id}`)),
 };
 

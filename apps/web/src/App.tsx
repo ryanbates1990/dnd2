@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateBlankMapRequest, HexDto, HexPatch, MapDetailDto } from '@dnd/shared';
 import { api } from './api';
-import { BlankMapForm } from './components/BlankMapForm';
 import { Breadcrumbs } from './components/Breadcrumbs';
-import { CityGenerator } from './components/CityGenerator';
-import { DistrictPanel } from './components/DistrictPanel';
+import { EditPanel } from './components/EditPanel';
+import { GenerateTab } from './components/GenerateTab';
 import { HexGrid } from './components/HexGrid';
-import { HexInspector } from './components/HexInspector';
 import { HistoryPanel } from './components/HistoryPanel';
+import { InfoSidebar } from './components/InfoSidebar';
+import { QueuePanel } from './components/QueuePanel';
+import { ToolsPanel } from './components/ToolsPanel';
 import { resolveEnterTarget } from './navigation';
 import { useUi } from './store';
 
@@ -25,9 +26,9 @@ export function App() {
     togglePick,
     setPlayerView,
     setShowFog,
+    toolsTab,
+    setToolsTab,
   } = useUi();
-
-  const [showHistory, setShowHistory] = useState(false);
 
   const root = useQuery({ queryKey: ['root'], queryFn: api.rootMapId });
   const currentId = mapId ?? root.data ?? null;
@@ -74,7 +75,35 @@ export function App() {
     },
   });
 
-  const history = useQuery({ queryKey: ['history'], queryFn: api.history, enabled: showHistory });
+  // The queue is filled from outside (the run-queue skill imports on the server), so poll it,
+  // faster while something is waiting.
+  const jobs = useQuery({
+    queryKey: ['jobs'],
+    queryFn: api.listJobs,
+    refetchInterval: (q) => (q.state.data?.some((j) => j.status === 'pending') ? 2000 : 5000),
+  });
+  const waiting = jobs.data?.filter((j) => j.status === 'pending').length ?? 0;
+  // A job imported behind our back changes maps: refetch them so the result simply appears.
+  const importedCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (!jobs.data) return;
+    const n = jobs.data.filter((j) => j.status === 'imported').length;
+    if (importedCount.current != null && n > importedCount.current) {
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'jobs' });
+    }
+    importedCount.current = n;
+  }, [jobs.data, qc]);
+  const queueAction = useMutation({
+    mutationFn: ({ id, action }: { id: number; action: 'cancel' | 'retry' }) =>
+      action === 'cancel' ? api.cancelJob(id) : api.retryJob(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }),
+  });
+
+  const history = useQuery({
+    queryKey: ['history'],
+    queryFn: api.history,
+    enabled: toolsTab === 'history',
+  });
   // After a revert the current map may no longer exist, so go back to the root and refetch all.
   const reverted = () => {
     useUi.setState({ mapId: null, selectedHexId: null, pickedHexIds: [] });
@@ -118,18 +147,23 @@ export function App() {
   const footprint = footprintIds
     .map((id) => hexes.find((h) => h.id === id))
     .filter((h): h is HexDto => h != null);
-  const canGenerate =
+  const cityFootprint =
     selected != null &&
     footprint.every((h) => h.childMapId == null) &&
     !playerView &&
-    (info.kind === 'world' || info.kind === 'region');
-  // A hex of a city map can open a blank district map (cities themselves are generated).
-  const canCreateBlank =
-    selected != null && selected.childMapId == null && !playerView && info.kind === 'city';
+    (info.kind === 'world' || info.kind === 'region')
+      ? footprint
+      : null;
+  // The district whose anchor hex is selected (generated cities only).
+  const district = districts.data?.districts.find((d) => d.anchorHexId === selectedHexId) ?? null;
+  const canGenerateHere =
+    !playerView && (cityFootprint != null || (district != null && district.status !== 'generated'));
   const imported = (newMapId: number) => {
     void qc.invalidateQueries();
     setMap(newMapId);
   };
+  const queued = () => void qc.invalidateQueries({ queryKey: ['jobs'] });
+  const openQueue = () => setToolsTab('queue');
 
   return (
     <div className="app">
@@ -161,11 +195,18 @@ export function App() {
             Show fog
           </label>
         )}
-        <button onClick={() => setShowHistory((v) => !v)}>History</button>
       </header>
-      <main>
+      <main className={playerView ? 'no-tools' : ''}>
+        <InfoSidebar
+          map={info}
+          hex={selected}
+          district={district}
+          playerView={playerView}
+          onPatch={(id, p) => patch.mutate({ id, patch: p })}
+          onEnter={(h) => void enter(h)}
+          onGenerate={canGenerateHere ? () => setToolsTab('generate') : undefined}
+        />
         <section className="map">
-          {info.summary && !playerView && <p className="summary">{info.summary}</p>}
           <HexGrid
             hexes={hexes}
             selectedId={selectedHexId}
@@ -178,49 +219,64 @@ export function App() {
             onEnter={(h) => void enter(h)}
           />
         </section>
-        {showHistory ? (
-          <HistoryPanel
-            entries={history.data ?? []}
-            onUndo={(seq) => undo.mutate(seq)}
-            onRollback={(seq) => rollback.mutate(seq)}
-            onSavePoint={(label) => savePoint.mutate(label)}
+        {!playerView && (
+          <ToolsPanel
+            tab={toolsTab}
+            onTab={setToolsTab}
+            waiting={waiting}
+            panels={{
+              edit: (
+                <EditPanel
+                  map={info}
+                  hex={selected}
+                  onPatch={(id, p) => patch.mutate({ id, patch: p })}
+                  onEditHex={async (id, p) => void (await patch.mutateAsync({ id, patch: p }))}
+                  onEditMap={async (p) => {
+                    await api.patchMap(info.id, p);
+                    await qc.invalidateQueries();
+                  }}
+                />
+              ),
+              generate: (
+                <GenerateTab
+                  map={info}
+                  hex={selected}
+                  districts={districts.data ?? null}
+                  district={district}
+                  cityFootprint={cityFootprint}
+                  client={api}
+                  onSelectHex={selectHex}
+                  onOpenMap={setMap}
+                  onOpenQueue={openQueue}
+                  onQueued={queued}
+                  onImported={imported}
+                  onCreateBlank={(hexId, req) => blankMap.mutate({ hexId, req })}
+                />
+              ),
+              queue: (
+                <QueuePanel
+                  jobs={jobs.data ?? []}
+                  onCancel={async (id) =>
+                    void (await queueAction.mutateAsync({ id, action: 'cancel' }))
+                  }
+                  onRetry={async (id) =>
+                    void (await queueAction.mutateAsync({ id, action: 'retry' }))
+                  }
+                  onCopyPrompt={async (id) => {
+                    await navigator.clipboard.writeText((await api.getJob(id)).prompt);
+                  }}
+                />
+              ),
+              history: (
+                <HistoryPanel
+                  entries={history.data ?? []}
+                  onUndo={(seq) => undo.mutate(seq)}
+                  onRollback={(seq) => rollback.mutate(seq)}
+                  onSavePoint={(label) => savePoint.mutate(label)}
+                />
+              ),
+            }}
           />
-        ) : (
-          <HexInspector
-            hex={selected}
-            playerView={playerView}
-            onPatch={(id, p) => patch.mutate({ id, patch: p })}
-            onEdit={async (id, p) => void (await patch.mutateAsync({ id, patch: p }))}
-            onEnter={(h) => void enter(h)}
-          >
-            {canCreateBlank && (
-              <BlankMapForm
-                key={selected.id}
-                kind="district"
-                defaultSize={{ width: 12, height: 12 }}
-                onCreate={(req) => blankMap.mutate({ hexId: selected.id, req })}
-              />
-            )}
-            {districts.data && (
-              <DistrictPanel
-                data={districts.data}
-                client={api}
-                selectedHexId={selectedHexId}
-                onSelectHex={selectHex}
-                onOpen={setMap}
-                onImported={imported}
-              />
-            )}
-            {canGenerate && (
-              <CityGenerator
-                key={footprintIds.join(',')}
-                hex={selected}
-                extraHexIds={footprintIds.filter((id) => id !== selected.id)}
-                client={api}
-                onImported={imported}
-              />
-            )}
-          </HexInspector>
         )}
       </main>
     </div>

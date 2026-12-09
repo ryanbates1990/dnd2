@@ -13,7 +13,7 @@ The settlement is divided into these districts. Use exactly these names. Give ea
 ## The map
 
 - Grid: {{width}} columns by {{height}} rows. Cells use zero-based offset coordinates: `col` runs 0 to {{maxCol}} left to right, `row` runs 0 to {{maxRow}} top to bottom. Set `width` to {{width}} and `height` to {{height}} in your output.
-{{adjacency}}- Every cell you do not list is plain `{{fillTerrain}}`. List only cells that differ from that, and list each cell at most once. Aim for about {{cellTarget}} listed cells and never more than {{cellMax}}.
+  {{adjacency}}- Every cell you do not list is plain `{{fillTerrain}}`. List only cells that differ from that, and list each cell at most once. Aim for about {{cellTarget}} listed cells and never more than {{cellMax}}.
 - `terrain` must be one of: {{terrains}}.
 - Lay the districts out across the whole grid, each as a clump of neighbouring cells, with its anchor near the middle of its clump. Anchors must be at least two cells apart. Add water where the climate or type of place calls for it (a coast, river or canal), and walls and gates if the place is fortified.
 - A cell may carry a point of interest (`poi`) with `kind` one of: {{poiKinds}}. Include about {{poiTarget}} points of interest in total: a landmark in each district, plus the amenities and relics above where they fit. At least two should reflect what the settlement is known for.

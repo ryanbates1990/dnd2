@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { makeHex } from '../test/fixtures';
 import { HexEditor } from './HexEditor';
-import { HexInspector } from './HexInspector';
 
 const hex = makeHex({
   id: 7,
@@ -89,36 +88,5 @@ describe('HexEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/changed elsewhere/i);
     expect(onCancel).not.toHaveBeenCalled();
-  });
-});
-
-describe('HexInspector editing', () => {
-  const inspector = (playerView: boolean, onEdit?: () => Promise<void>) =>
-    render(
-      <HexInspector
-        hex={hex}
-        playerView={playerView}
-        onPatch={vi.fn()}
-        onEdit={onEdit}
-        onEnter={vi.fn()}
-      />,
-    );
-
-  it('opens the editor from the Edit button and closes it on cancel', async () => {
-    inspector(false, vi.fn().mockResolvedValue(undefined));
-    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByLabelText('Terrain')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByLabelText('Terrain')).not.toBeInTheDocument();
-  });
-
-  it('offers no editing in player view, or without an edit handler', () => {
-    inspector(true, vi.fn());
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-  });
-
-  it('has no Edit button when no handler is given', () => {
-    inspector(false);
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
   });
 });

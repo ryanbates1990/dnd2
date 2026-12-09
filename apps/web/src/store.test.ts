@@ -14,4 +14,10 @@ describe('ui store', () => {
     useUi.getState().setPlayerView(true);
     expect(useUi.getState().playerView).toBe(true);
   });
+
+  it('remembers the open tools tab, and keeps it when changing maps', () => {
+    useUi.getState().setToolsTab('queue');
+    useUi.getState().setMap(2);
+    expect(useUi.getState().toolsTab).toBe('queue');
+  });
 });

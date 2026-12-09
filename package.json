@@ -9,9 +9,11 @@
   ],
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"npm run dev -w @dnd/server\" \"npm run dev -w @dnd/web\"",
+    "stop": "node scripts/stop.mjs",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
+    "gen:import": "npm run gen:import -w @dnd/server",
     "db:generate": "npm run db:generate -w @dnd/server",
     "db:migrate": "npm run db:migrate -w @dnd/server",
     "test:watch": "vitest"

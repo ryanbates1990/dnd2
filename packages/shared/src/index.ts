@@ -4,5 +4,7 @@ export * from './city-spec';
 export * from './footprint';
 export * from './hex';
 export * from './jobs';
+export * from './procedural';
+export * from './procedural-tables';
 export * from './rng';
 export * from './schemas';

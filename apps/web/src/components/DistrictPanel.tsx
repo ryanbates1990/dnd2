@@ -1,63 +1,48 @@
 import { useState } from 'react';
-import type { CityDistrictsDto, DistrictDto } from '@dnd/shared';
+import type { CityDistrictsDto } from '@dnd/shared';
 import type { DistrictClient } from '../api';
-import { PromptPanel } from './PromptPanel';
 
 interface Props {
   data: CityDistrictsDto;
-  client: DistrictClient;
+  client: Pick<DistrictClient, 'createDistrictJob'>;
   selectedHexId: number | null;
-  /** Select a district's anchor hex on the city map. */
+  /** Select a district's anchor hex on the city map (its generate form opens from there). */
   onSelectHex: (hexId: number) => void;
   /** Open a district that has been generated. */
   onOpen: (mapId: number) => void;
-  /** Called with the district map's id after a successful import. */
-  onImported: (mapId: number) => void;
-}
-
-interface Active {
-  district: DistrictDto;
-  jobId: number;
-  prompt: string;
+  /** Called after jobs were queued, so lists can refresh. */
+  onQueued: () => void;
 }
 
 const STATUS_LABEL = {
   not_generated: 'not generated',
-  pending: 'prompt ready',
+  pending: 'queued',
   generated: 'generated',
 } as const;
 
-/** The districts of a generated city: where each stands, and the prompt flow for the rest. */
+/** The districts of a generated city: where each stands, and a way to queue the rest. */
 export function DistrictPanel({
   data,
   client,
   selectedHexId,
   onSelectHex,
   onOpen,
-  onImported,
+  onQueued,
 }: Props) {
-  const [active, setActive] = useState<Active | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const remaining = data.districts.filter((d) => d.status !== 'generated');
-  const next = remaining[0];
+  const todo = data.districts.filter((d) => d.status === 'not_generated');
 
-  /** Open the prompt for a district: resume its pending one, or make a new one. */
-  const start = async (district: DistrictDto) => {
+  /** Queue every district that has no job yet, with the city's own parameters. */
+  const queueAll = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (district.status === 'pending' && district.pendingJobId != null) {
-        const job = await client.getJob(district.pendingJobId);
-        setActive({ district, jobId: job.id, prompt: job.prompt });
-      } else {
-        const made = await client.createDistrictJob({
-          parentJobId: data.overviewJobId,
-          districtIndex: district.index,
-        });
-        setActive({ district, jobId: made.job.id, prompt: made.prompt });
+      for (const d of todo) {
+        await client.createDistrictJob({ parentJobId: data.overviewJobId, districtIndex: d.index });
       }
+      onQueued();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -65,37 +50,19 @@ export function DistrictPanel({
     }
   };
 
-  if (active) {
-    return (
-      <section className="generator">
-        <h3>{active.district.name}</h3>
-        {active.district.summary && <p className="muted">{active.district.summary}</p>}
-        <PromptPanel
-          prompt={active.prompt}
-          onImport={async (text) => {
-            const { mapId } = await client.submitResult(active.jobId, text);
-            setActive(null);
-            onImported(mapId);
-          }}
-        />
-        <div className="row">
-          <button className="link" onClick={() => setActive(null)}>
-            ◂ Back to districts
-          </button>
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section className="generator districts">
       <h3>Districts</h3>
-      {next ? (
-        <button onClick={() => start(next)} disabled={busy}>
-          Generate next: {next.name} ({remaining.length} left)
+      {todo.length > 0 ? (
+        <button onClick={queueAll} disabled={busy}>
+          {busy ? 'Queueing…' : `Queue all remaining (${todo.length})`}
         </button>
       ) : (
-        <p className="muted">All districts generated.</p>
+        <p className="muted">
+          {data.districts.every((d) => d.status === 'generated')
+            ? 'All districts generated.'
+            : 'Every remaining district is queued.'}
+        </p>
       )}
       {error && (
         <p role="alert" className="error">
@@ -119,12 +86,8 @@ export function DistrictPanel({
                 Open ▸
               </button>
             ) : (
-              <button
-                onClick={() => start(d)}
-                disabled={busy}
-                aria-label={`${d.status === 'pending' ? 'Resume' : 'Generate'} ${d.name}`}
-              >
-                {d.status === 'pending' ? 'Resume prompt' : 'Generate'}
+              <button onClick={() => onSelectHex(d.anchorHexId)} aria-label={`Set up ${d.name}`}>
+                Set up…
               </button>
             )}
           </li>

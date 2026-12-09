@@ -25,8 +25,19 @@ header {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 320px;
+  grid-template-columns: 300px minmax(0, 1fr) 340px;
   min-height: 0;
+}
+main.no-tools {
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+@media (max-width: 1100px) {
+  main {
+    grid-template-columns: 260px minmax(0, 1fr) 300px;
+  }
+  main.no-tools {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
 }
 .map {
   overflow: auto;
@@ -313,4 +324,198 @@ button.link {
 }
 .status.pending {
   color: #ffd24a;
+}
+
+.queue {
+  border-left: 1px solid #2a2a33;
+  padding: 1rem;
+  overflow: auto;
+}
+.queue ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.queue .job {
+  border-bottom: 1px solid #2a2a33;
+  padding: 0.35rem 0;
+}
+.queue .job > ul {
+  margin-top: 0.2rem;
+}
+.queue .job.off {
+  opacity: 0.5;
+}
+.job-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.job-title {
+  flex: 1 1 8rem;
+}
+.job-actions {
+  display: flex;
+  gap: 0.3rem;
+}
+.badge {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid #444;
+  white-space: nowrap;
+}
+.badge.wait {
+  color: #d8c36a;
+  border-color: #6b5f2a;
+}
+.badge.warn {
+  color: #e68a8a;
+  border-color: #7a3a3a;
+}
+.badge.ok {
+  color: #7fd39a;
+  border-color: #2f6a45;
+}
+.job-error pre {
+  white-space: pre-wrap;
+  font-size: 0.75rem;
+  max-height: 10rem;
+  overflow: auto;
+}
+.count {
+  margin-left: 0.3rem;
+  font-size: 0.75rem;
+  color: #d8c36a;
+}
+
+.info {
+  border-right: 1px solid #2a2a33;
+  padding: 1rem;
+  overflow: auto;
+}
+.markdown h1,
+.markdown h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+}
+.markdown h2 {
+  font-size: 1.15rem;
+}
+.markdown p {
+  margin: 0.5rem 0;
+  line-height: 1.45;
+}
+.markdown p > em:only-child {
+  color: #9a9aa6;
+}
+.markdown blockquote {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.7rem;
+  background: #2a1f1f;
+  border-left: 3px solid #a85a5a;
+  border-radius: 4px;
+}
+.markdown blockquote p {
+  margin: 0;
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid #2a2a33;
+  margin: 1rem 0;
+}
+.markdown ul {
+  padding-left: 1.2rem;
+}
+.actions {
+  margin-top: 0.75rem;
+}
+.tools {
+  border-left: 1px solid #2a2a33;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid #2a2a33;
+}
+.tabs button {
+  flex: 1;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.55rem 0.3rem;
+  color: #9a9aa6;
+  cursor: pointer;
+}
+.tabs button.active {
+  color: #e6e6ea;
+  border-bottom-color: #ffd24a;
+}
+.tool-body {
+  padding: 1rem;
+  overflow: auto;
+  flex: 1;
+}
+.tool-body section + section {
+  margin-top: 1.25rem;
+}
+.tool-body h3 {
+  margin: 0 0 0.5rem;
+}
+.tool-body .queue,
+.tool-body .history {
+  border: 0;
+  padding: 0;
+}
+.spec-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.spec-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.queued {
+  margin-top: 0.75rem;
+  padding: 0.6rem;
+  background: #16231b;
+  border: 1px solid #2f6a45;
+  border-radius: 4px;
+}
+.queued p {
+  margin: 0 0 0.5rem;
+}
+.queued details {
+  margin-top: 0.5rem;
+}
+.generate-tab > * + * {
+  margin-top: 1.25rem;
+}
+.edit-panel label,
+.edit-panel .editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.edit-panel label.toggle {
+  flex-direction: row;
+}
+.edit-panel section > label {
+  margin-top: 0.75rem;
+}
+.edit-panel textarea,
+.edit-panel input:not([type='checkbox']),
+.edit-panel select {
+  width: 100%;
+  background: #1b1b23;
+  color: inherit;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 0.4rem;
 }

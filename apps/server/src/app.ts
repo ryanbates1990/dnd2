@@ -8,6 +8,8 @@ import {
   CreateDistrictJobRequestSchema,
   HexPatchSchema,
   ImportCityRequestSchema,
+  ProceduralRequestSchema,
+  resolveProcedural,
   RerollSpecRequestSchema,
   RollSpecRequestSchema,
   RollbackRequestSchema,
@@ -15,12 +17,18 @@ import {
   SubmitResultRequestSchema,
 } from '@dnd/shared';
 import { type Failure, createGeneration } from './generation';
+import type { Queue } from './queue';
 import type { Repo } from './repo';
 
 const STATUS = { not_found: 404, conflict: 409, pruned: 410 } as const;
 
-export function createApp(repo: Repo) {
-  const gen = createGeneration(repo);
+export interface AppOptions {
+  /** Where job files are written for the runner skill. Without one, jobs live in the DB only. */
+  queue?: Queue;
+}
+
+export function createApp(repo: Repo, options: AppOptions = {}) {
+  const gen = createGeneration(repo, options.queue);
   const app = new Hono();
   app.use('/api/*', cors());
 
@@ -167,6 +175,23 @@ export function createApp(repo: Repo) {
     return c.json({ spec: gen.rerollSpec(body.data).spec });
   });
 
+  /**
+   * Model-free kinds (NPC stub, encounter, typical building): rolled from the content tables and
+   * returned directly, with no job or queue file. Nothing is stored yet; the caller decides where
+   * the result goes.
+   */
+  world.post('/generate/procedural', async (c) => {
+    const body = await readBody(c, ProceduralRequestSchema);
+    if ('response' in body) return body.response;
+    const res = resolveProcedural(body.data.kind, {
+      seed: Math.floor(Math.random() * 0x7fffffff),
+      ...body.data.params,
+    });
+    return res.ok
+      ? c.json({ kind: res.kind, result: res.result })
+      : c.json({ error: res.error, issues: res.issues }, 422);
+  });
+
   world.post('/jobs/city', async (c) => {
     const body = await readBody(c, CreateCityJobRequestSchema);
     if ('response' in body) return body.response;
@@ -192,14 +217,33 @@ export function createApp(repo: Repo) {
     return c.json(dto);
   });
 
+  world.post('/jobs/:id/cancel', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const res = await gen.cancelJob(worldId, id);
+    return res.ok ? c.json({ id: res.job.id, status: res.job.status }) : failure(c, res);
+  });
+
+  world.post('/jobs/:id/retry', async (c) => {
+    const { worldId, id } = ids(c);
+    if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
+    const res = await gen.retryJob(worldId, id);
+    return res.ok ? c.json({ id: res.job.id, status: res.job.status }) : failure(c, res);
+  });
+
   world.post('/jobs/:id/result', async (c) => {
     const { worldId, id } = ids(c);
     if (!Number.isInteger(id)) return c.json({ error: 'Bad id' }, 400);
     const body = await readBody(c, SubmitResultRequestSchema);
     if ('response' in body) return body.response;
     const res = await gen.submitResult(worldId, id, body.data);
-    return res.ok ? c.json({ mapId: res.mapId }, 201) : failure(c, res);
+    return res.ok ? c.json({ mapId: res.mapId, children: res.children }, 201) : failure(c, res);
   });
+
+  /** Import any result files the runner skill has dropped in `generated/<world>/results/`. */
+  world.post('/queue/ingest', async (c) =>
+    c.json({ results: await gen.ingestResults(ids(c).worldId) }),
+  );
 
   // ---- Version history ----
 

@@ -252,6 +252,81 @@ describe('district jobs', () => {
     expect(res.status).toBe(409);
   });
 
+  it("carries the overview's landmarks for that district into its prompt, minus secrets", async () => {
+    const { call, s, overviewJob } = await withCity();
+    const [docks, highRow] = s.districts;
+    await call('POST', `/jobs/${overviewJob.id}/result`, {
+      result: overviewFor(s, {
+        hexes: [
+          {
+            col: 2,
+            row: 2,
+            terrain: 'building',
+            district: docks!.name,
+            poi: {
+              kind: 'guild',
+              name: 'Auction Hall',
+              description: 'Where the catch is bid on.',
+              secret: 'The guild fixes prices.',
+            },
+          },
+          { col: 3, row: 2, terrain: 'wall', label: 'Sea Gate', district: docks!.name },
+          { col: 6, row: 2, terrain: 'building', label: 'Elsewhere', district: highRow!.name },
+        ],
+      }),
+    });
+    const { body } = await call('POST', '/jobs/district', {
+      parentJobId: overviewJob.id,
+      districtIndex: 0,
+    });
+    expect(body.prompt).toContain('- Auction Hall (guild): Where the catch is bid on.');
+    expect(body.prompt).toContain('- Sea Gate (wall)');
+    expect(body.prompt).not.toContain('The guild fixes prices.');
+    expect(body.prompt).not.toContain('Elsewhere'); // another district's feature
+    expect(body.job.promptVersion).toBe('district@5');
+  });
+
+  it("applies the DM's overrides to this job only, and puts landmarks and brief in the prompt", async () => {
+    const { call, s, overviewJob } = await withCity();
+    await call('POST', `/jobs/${overviewJob.id}/result`, { result: overviewFor(s) });
+    const res = await call('POST', '/jobs/district', {
+      parentJobId: overviewJob.id,
+      districtIndex: 1,
+      overrides: {
+        character: 'slum',
+        density: 'packed',
+        themes: ['sagging rooflines'],
+        landmarks: ['a smuggler cellar under the tannery'],
+        brief: 'Everyone here owes someone.',
+      },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.prompt).toContain('(slum district)');
+    expect(res.body.prompt).toContain('wall-to-wall buildings');
+    expect(res.body.prompt).toContain('Themes: sagging rooflines');
+    expect(res.body.prompt).toContain('- a smuggler cellar under the tannery');
+    expect(res.body.prompt).toContain("In the DM's words: Everyone here owes someone.");
+
+    // The job keeps what it was asked with; the city's own spec is untouched.
+    const again = await call('POST', '/jobs/district', {
+      parentJobId: overviewJob.id,
+      districtIndex: 1,
+    });
+    expect(again.body.prompt).not.toContain('smuggler cellar');
+    expect(again.body.prompt).not.toContain("In the DM's words");
+  });
+
+  it('rejects overrides that change the name or break the schema', async () => {
+    const { call, s, overviewJob } = await withCity();
+    await call('POST', `/jobs/${overviewJob.id}/result`, { result: overviewFor(s) });
+    const bad = await call('POST', '/jobs/district', {
+      parentJobId: overviewJob.id,
+      districtIndex: 0,
+      overrides: { character: 'nope' },
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it('builds a prompt from the overview and nests the district under its anchor', async () => {
     const { call, s, overviewJob, repo, worldId } = await withCity();
     await call('POST', `/jobs/${overviewJob.id}/result`, { result: overviewFor(s) });
@@ -394,5 +469,32 @@ describe('job scoping', () => {
     );
     expect((await call('GET', '/jobs', undefined, otherBase)).body).toEqual([]);
     expect((await call('GET', '/jobs')).body).toHaveLength(1);
+  });
+});
+
+describe('procedural generation', () => {
+  it('rolls model-free kinds, reproducibly with a seed', async () => {
+    const { call } = await setup();
+    const body = { kind: 'encounter', params: { terrain: 'hills', seed: 3 } };
+    const a = await call('POST', '/generate/procedural', body);
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ kind: 'encounter', result: { terrain: 'hills' } });
+    expect((await call('POST', '/generate/procedural', body)).body).toEqual(a.body);
+
+    const npc = await call('POST', '/generate/procedural', { kind: 'npc_stub' });
+    expect(npc.body.result.name).toBeTruthy();
+  });
+
+  it('rejects unknown kinds and bad params', async () => {
+    const { call } = await setup();
+    expect((await call('POST', '/generate/procedural', { kind: 'nope' })).status).toBe(400);
+    expect(
+      (
+        await call('POST', '/generate/procedural', {
+          kind: 'encounter',
+          params: { terrain: 'plaza' },
+        })
+      ).status,
+    ).toBe(422);
   });
 });

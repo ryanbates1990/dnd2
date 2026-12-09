@@ -12,24 +12,30 @@ import {
 } from '@dnd/shared';
 
 /**
- * Builds the text a DM pastes into a model. Templates live in `apps/server/prompts/` as
- * `<name>.v<N>.md`; bump the version (new file, update PROMPTS below) when a change would alter
- * what the model is asked for, so stored jobs say which prompt produced them. Jobs keep their own
- * copy of the prompt text, and git history keeps old templates.
+ * Builds the text a model is given for one job. The craft (rules, output shape, example) lives
+ * with each skill, in `.claude/skills/<skill>/template.md` + `example.json`; this file only supplies
+ * the per-job context. Bump `version` below when a change would alter what the model is asked for,
+ * so stored jobs say which prompt produced them. Jobs keep their own copy of the prompt text, and
+ * git history keeps old templates.
  */
 
-const promptsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../prompts');
+export const SKILLS_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../.claude/skills',
+);
 
 export const PROMPTS = {
   city_overview: {
     version: 'city-overview@2',
-    template: 'city-overview.v2.md',
-    example: 'city-overview.example.json',
+    skill: 'gen-city-overview',
+    template: 'gen-city-overview/template.md',
+    example: 'gen-city-overview/example.json',
   },
   district: {
-    version: 'district@2',
-    template: 'district.v2.md',
-    example: 'district.example.json',
+    version: 'district@5',
+    skill: 'gen-district',
+    template: 'gen-district/template.md',
+    example: 'gen-district/example.json',
   },
 } as const;
 export type PromptKind = keyof typeof PROMPTS;
@@ -47,6 +53,17 @@ export interface BuiltPrompt {
   height: number;
 }
 
+/** A landmark or feature the city overview put in a district, as the district prompt sees it. */
+export interface EstablishedFeature {
+  name: string;
+  /** The point of interest's kind, or the cell's terrain when it has none. */
+  kind: string;
+  description?: string;
+}
+
+/** Most features listed, so a busy overview can't crowd out the district's own design. */
+export const ESTABLISHED_MAX = 8;
+
 export interface SeedText {
   title: string;
   text: string;
@@ -56,7 +73,7 @@ const cache = new Map<string, string>();
 const readAsset = (relative: string) => {
   let text = cache.get(relative);
   if (text === undefined) {
-    text = readFileSync(resolve(promptsDir, relative), 'utf8');
+    text = readFileSync(resolve(SKILLS_DIR, relative), 'utf8');
     cache.set(relative, text);
   }
   return text;
@@ -105,6 +122,36 @@ const describeSeeds = (seeds: SeedText[] = []): string =>
 const describeDistrict = (d: CitySpec['districts'][number]) =>
   `**${d.name}** (${d.character} district): ${d.affluence}, ${d.density} buildings` +
   (d.themes.length > 0 ? `. Themes: ${d.themes.join('; ')}` : '');
+
+/** The DM's own requests for one district: what it must hold, and how they picture it. */
+const describeDistrictBrief = (d: CitySpec['districts'][number]): string => {
+  const parts: string[] = [];
+  if (d.landmarks.length > 0) {
+    parts.push(
+      `The DM wants these in the district. Include each as a point of interest, in addition to the ones below, and keep the names:\n\n${bullets(d.landmarks)}`,
+    );
+  }
+  if (d.brief.trim()) parts.push(`In the DM's words: ${d.brief.trim()}`);
+  return parts.length > 0 ? `${parts.join('\n\n')}\n\n` : '';
+};
+
+/**
+ * The overview's contents for one district. Coordinates are left out on purpose: the overview
+ * grid is not the district grid, so only names, kinds and descriptions carry over. DM-only
+ * secrets are left out too; the district prompt invents its own.
+ */
+const describeEstablished = (features: EstablishedFeature[] = []): string =>
+  features.length === 0
+    ? ''
+    : `Already established for this district on the city map. Stay true to it: reuse these names and give each its own cell. They are in addition to the new points of interest and the cell allowance below.
+
+${bullets(
+  features
+    .slice(0, ESTABLISHED_MAX)
+    .map((f) => `${f.name} (${words(f.kind)})${f.description ? `: ${f.description}` : ''}`),
+)}
+
+`;
 
 /** Longest label that still fits inside a hex at the map's label size. */
 export const LABEL_MAX = 18;
@@ -158,8 +205,7 @@ const common = (width: number, height: number, cells: number, pois: number) => (
   poiKinds: POI_KINDS.map((k) => `\`${k}\``).join(', '),
 });
 
-const example = (file: string) =>
-  JSON.stringify(JSON.parse(readAsset(`examples/${file}`)), null, 2);
+const example = (file: string) => JSON.stringify(JSON.parse(readAsset(file)), null, 2);
 
 /** Pass 1: the whole city, its district layout, and each district's anchor cell. */
 export function buildCityOverviewPrompt(
@@ -205,6 +251,8 @@ export function buildDistrictPrompt(
     overviewSummary?: string;
     /** Summaries of the other districts from the overview, by name. */
     neighbourSummaries?: Record<string, string>;
+    /** What the overview already placed in this district: landmarks and features to stay true to. */
+    established?: EstablishedFeature[];
   } = {},
 ): BuiltPrompt {
   const district = spec.districts[districtIndex];
@@ -223,15 +271,22 @@ export function buildDistrictPrompt(
           }),
         )}\n\n`;
 
-  const { cells, pois } = budget.district(width, height);
+  // Established features come on top of the district's own budget: counted inside it, a small
+  // district (a hamlet's five landmarks against a target of four) would add nothing new.
+  const known = Math.min(ctx.established?.length ?? 0, ESTABLISHED_MAX);
+  const base = budget.district(width, height);
+  const { cells, pois } = { cells: base.cells + known, pois: base.pois };
   const prompt = fill(readAsset(def.template), {
     ...common(width, height, cells, pois),
+    poiExtra: known > 0 ? ', new ones in addition to those already established above' : '',
     spec: describeSpec(spec),
     seeds: describeSeeds(ctx.seeds),
     district: describeDistrict(district),
+    districtBrief: describeDistrictBrief(district),
     densityHint: DENSITY_HINT[district.density],
     overviewSummary:
       ctx.overviewSummary || 'no overview summary yet; design it from the description above.',
+    established: describeEstablished(ctx.established),
     neighbours,
     example: example(def.example),
   });

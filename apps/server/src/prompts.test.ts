@@ -26,7 +26,7 @@ const spec = rollCitySpec(
   21,
 );
 const example = (file: string) =>
-  JSON.parse(readFileSync(new URL(`../prompts/examples/${file}`, import.meta.url), 'utf8'));
+  JSON.parse(readFileSync(new URL(`../../../.claude/skills/${file}`, import.meta.url), 'utf8'));
 
 describe('prompt examples', () => {
   it('are valid against the import schemas the prompts promise', () => {
@@ -86,13 +86,74 @@ describe('buildDistrictPrompt', () => {
       neighbourSummaries: { [other.name]: 'Fine townhouses.' },
     });
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
-    expect(built).toMatchObject({ kind: 'district', version: 'district@2', ...DISTRICT_GRID.city });
+    expect(built).toMatchObject({ kind: 'district', version: 'district@5', ...DISTRICT_GRID.city });
     expect(built.prompt).toContain(`**${target.name}** (${target.character} district)`);
     expect(built.prompt).toContain('Salt-stained lanes by the water.');
     expect(built.prompt).toContain(`${other.name}`);
     expect(built.prompt).toContain('Fine townhouses.');
     // The target is the subject, not a "do not map" neighbour.
     expect(built.prompt.split('do not map them')[1]).not.toContain(`**${target.name}**`);
+  });
+
+  it('lists what the overview established, without secrets or coordinates', () => {
+    const { prompt } = buildDistrictPrompt(spec, 0, {
+      established: [
+        { name: 'Fish Auction Hall', kind: 'guild', description: 'Where the catch is bid on.' },
+        { name: 'Landward Gate', kind: 'wall' },
+      ],
+    });
+    expect(prompt).toContain('Already established for this district');
+    expect(prompt).toContain('- Fish Auction Hall (guild): Where the catch is bid on.');
+    expect(prompt).toContain('- Landward Gate (wall)');
+    // The section sits between the overview summary and the neighbours.
+    expect(prompt.indexOf('Already established')).toBeLessThan(prompt.indexOf('do not map them'));
+  });
+
+  it('adds established features on top of the point-of-interest and cell budgets', () => {
+    const { width, height } = DISTRICT_GRID[spec.size];
+    const base = budget.district(width, height);
+    const none = buildDistrictPrompt(spec, 0).prompt;
+    expect(none).toContain(`Include about ${base.pois} points of interest, spread`);
+    expect(none).toContain(
+      `about ${base.cells} listed cells and never more than ${base.cells + 5}`,
+    );
+
+    const three = ['a', 'b', 'c'].map((name) => ({ name, kind: 'shop' }));
+    const { prompt } = buildDistrictPrompt(spec, 0, { established: three });
+    // Same number of new POIs, a little more room for the cells the known ones occupy.
+    expect(prompt).toContain(
+      `Include about ${base.pois} points of interest, new ones in addition to those already established above, spread`,
+    );
+    expect(prompt).toContain(
+      `about ${base.cells + 3} listed cells and never more than ${base.cells + 8}`,
+    );
+    expect(prompt).toContain('in addition to the new points of interest');
+  });
+
+  it('adds the DM landmarks and brief for the district, and nothing when there are none', () => {
+    const plain = buildDistrictPrompt(spec, 0).prompt;
+    expect(plain).not.toContain('The DM wants these');
+    expect(plain).not.toContain("In the DM's words");
+
+    const withBrief = {
+      ...spec,
+      districts: spec.districts.map((d, i) =>
+        i === 0 ? { ...d, landmarks: ['a leaning clock tower'], brief: '  Quiet by day.  ' } : d,
+      ),
+    };
+    const { prompt } = buildDistrictPrompt(withBrief, 0);
+    expect(prompt).toContain('The DM wants these in the district');
+    expect(prompt).toContain('- a leaning clock tower');
+    expect(prompt).toContain("In the DM's words: Quiet by day.");
+    expect(prompt).not.toMatch(/\{\{|\}\}/);
+  });
+
+  it('omits the section when nothing was established, and caps a long list', () => {
+    expect(buildDistrictPrompt(spec, 0).prompt).not.toContain('Already established');
+    const many = Array.from({ length: 20 }, (_, i) => ({ name: `Place ${i}`, kind: 'shop' }));
+    const { prompt } = buildDistrictPrompt(spec, 0, { established: many });
+    expect(prompt).toContain('Place 7');
+    expect(prompt).not.toContain('Place 8');
   });
 
   it('works before the overview exists, and rejects a missing district', () => {

@@ -15,10 +15,13 @@ function setup(overrides: Partial<GenerationClient> = {}) {
     job: {
       id: 5,
       kind: 'city_overview',
+      title: 'Saltmere',
       status: 'pending',
       hexId: 12,
       parentJobId: null,
       promptVersion: 'city-overview@1',
+      attempts: 0,
+      lastError: null,
       createdAt: '',
     },
     prompt: 'THE PROMPT',
@@ -33,8 +36,11 @@ function setup(overrides: Partial<GenerationClient> = {}) {
     ...overrides,
   };
   const onImported = vi.fn();
-  render(<CityGenerator hex={hex} client={client} onImported={onImported} />);
-  return { client, onImported, spec: s };
+  const onOpenQueue = vi.fn();
+  render(
+    <CityGenerator hex={hex} client={client} onOpenQueue={onOpenQueue} onImported={onImported} />,
+  );
+  return { client, onImported, onOpenQueue, spec: s };
 }
 
 describe('CityGenerator', () => {
@@ -43,7 +49,12 @@ describe('CityGenerator', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quick town' }));
 
     expect(client.rollSpec).toHaveBeenCalledWith({ hexId: 12 });
-    expect(client.createCityJob).toHaveBeenCalledWith({ hexId: 12, extraHexIds: [], spec: s });
+    expect(client.createCityJob).toHaveBeenCalledWith({
+      hexId: 12,
+      extraHexIds: [],
+      spec: s,
+      expand: 'none',
+    });
     expect(await screen.findByLabelText('Prompt')).toHaveValue('THE PROMPT');
 
     await userEvent.type(screen.getByLabelText('Model result'), 'reply');
@@ -60,14 +71,24 @@ describe('CityGenerator', () => {
 
     await userEvent.clear(name);
     await userEvent.type(name, 'Saltmere');
-    await userEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
 
     expect(client.createCityJob).toHaveBeenCalledWith({
       hexId: 12,
       extraHexIds: [],
+      expand: 'none',
       spec: expect.objectContaining({ name: 'Saltmere', pinned: ['name'], size: s.size }),
     });
     expect(await screen.findByLabelText('Prompt')).toBeInTheDocument();
+  });
+
+  it('queues the districts too when asked, and keeps the choice from quick to plan', async () => {
+    const { client } = setup();
+    await userEvent.click(screen.getByLabelText(/Queue every district/));
+    await userEvent.click(screen.getByRole('button', { name: 'Quick town' }));
+    expect(client.createCityJob).toHaveBeenCalledWith(
+      expect.objectContaining({ expand: 'next-level' }),
+    );
   });
 
   it('rerolls unpinned fields, sending the pins so the server leaves them alone', async () => {
@@ -93,13 +114,17 @@ describe('CityGenerator', () => {
     ]);
   });
 
-  it('goes back from the prompt to the plan, and cancels to the start', async () => {
-    setup();
+  it('confirms the job is queued, offers the queue and the by-hand prompt, then starts over', async () => {
+    const { onOpenQueue } = setup();
     await userEvent.click(screen.getByRole('button', { name: 'Plan city…' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Create prompt' }));
-    await userEvent.click(await screen.findByRole('button', { name: /back to plan/i }));
-    expect(await screen.findByLabelText('Name')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Queued as job #5');
+    await userEvent.click(screen.getByRole('button', { name: 'Open queue' }));
+    expect(onOpenQueue).toHaveBeenCalled();
+    expect(screen.getByLabelText('Prompt')).toHaveValue('THE PROMPT'); // under "Run by hand instead"
+
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Quick town' })).toBeInTheDocument();
   });
 

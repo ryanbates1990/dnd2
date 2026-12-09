@@ -484,6 +484,9 @@ function resolveDistricts(
       affluence: slot.affluence ?? shift(AFFLUENCES, ctx.affluence, shifts.affluence + jitter()),
       density: slot.density ?? shift(DENSITIES, ctx.density, shifts.density + jitter()),
       themes,
+      // Never rolled: these are the DM's own words, kept when the author pinned them.
+      landmarks: slot.landmarks ?? [],
+      brief: slot.brief ?? '',
     };
   });
 }

@@ -58,14 +58,35 @@ const toMapDto = (m: MapRow): MapDto => ({
   parentHexId: m.parentHexId,
 });
 
+/** A readable name for a job: from the spec it carries, falling back to its kind. */
+function jobTitle(j: GenerationJobRow): string {
+  try {
+    const params = JSON.parse(j.params) as { spec?: unknown; districtIndex?: unknown };
+    const spec = CitySpecSchema.safeParse(params.spec);
+    if (spec.success) {
+      if (j.kind === 'district') {
+        const d = spec.data.districts[Number(params.districtIndex)];
+        return d ? `${d.name}, ${spec.data.name}` : spec.data.name;
+      }
+      return spec.data.name;
+    }
+  } catch {
+    // Unreadable params: fall through to the kind.
+  }
+  return j.kind.replaceAll('_', ' ');
+}
+
 const toJobDto = (j: GenerationJobRow): JobDto => ({
   id: j.id,
   kind: j.kind as JobKind,
+  title: jobTitle(j),
   status: j.status as JobStatus,
   hexId: j.hexId,
   parentJobId: j.parentJobId,
   promptVersion: j.promptVersion,
   createdAt: j.createdAt,
+  attempts: j.attempts,
+  lastError: j.lastError,
 });
 
 /** A job with its stored params and raw result, for the generation service. */
@@ -635,9 +656,36 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
       .update(generationJobs)
       .set({
         status: 'imported',
+        lastError: null,
         result: resultText,
         params: JSON.stringify({ ...job.params, ...paramsPatch }),
       })
+      .where(eq(generationJobs.id, id));
+  }
+
+  /** Drops a pending job from the queue. Imported jobs are history and stay. */
+  async function cancelJob(worldId: number, id: number): Promise<boolean> {
+    const job = await getJob(worldId, id);
+    if (!job || job.status !== 'pending') return false;
+    await db.update(generationJobs).set({ status: 'cancelled' }).where(eq(generationJobs.id, id));
+    return true;
+  }
+
+  /** Forgets earlier rejections so the job starts its attempts again. */
+  async function resetJobFailure(worldId: number, id: number) {
+    await db
+      .update(generationJobs)
+      .set({ attempts: 0, lastError: null })
+      .where(and(eq(generationJobs.id, id), eq(generationJobs.worldId, worldId)));
+  }
+
+  /** Notes a rejected result. The job stays pending so a corrected result can be submitted. */
+  async function recordJobFailure(worldId: number, id: number, error: string) {
+    const job = await getJob(worldId, id);
+    if (!job) return;
+    await db
+      .update(generationJobs)
+      .set({ attempts: job.attempts + 1, lastError: error })
       .where(eq(generationJobs.id, id));
   }
 
@@ -775,6 +823,9 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     listJobsByParent,
     listJobs,
     markJobImported,
+    recordJobFailure,
+    cancelJob,
+    resetJobFailure,
     getSeedTexts,
     findHexByCell,
     getHexDto,

@@ -7,7 +7,7 @@ import { worlds } from './world';
 export const generationJobs = sqliteTable('generation_jobs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   worldId: integer('world_id').references(() => worlds.id, { onDelete: 'cascade' }),
-  kind: text('kind').notNull(), // city_overview | district | region | npc | shop | dungeon ...
+  kind: text('kind').notNull(), // see JOB_KINDS in @dnd/shared
   /** The job this one continues, e.g. a district job points at its city overview job. */
   parentJobId: integer('parent_job_id').references((): AnySQLiteColumn => generationJobs.id, {
     onDelete: 'set null',
@@ -19,6 +19,10 @@ export const generationJobs = sqliteTable('generation_jobs', {
   prompt: text('prompt').notNull().default(''),
   status: text('status').notNull().default('pending'), // pending | imported | failed
   result: text('result'),
+  /** How many results have been submitted for this job and rejected. */
+  attempts: integer('attempts').notNull().default(0),
+  /** Why the last submitted result was rejected; the runner reads it to repair and retry. */
+  lastError: text('last_error'),
   createdAt: text('created_at')
     .notNull()
     .default(sql`(datetime('now'))`),

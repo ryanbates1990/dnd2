@@ -114,6 +114,10 @@ export const DistrictSpecSchema = z.object({
   density: Density,
   /** Free-form flavour the district prompt should lean on. */
   themes: z.array(nonEmpty).default([]),
+  /** Places the DM wants in the district ("a smuggler's cellar under the tannery"). */
+  landmarks: z.array(nonEmpty).default([]),
+  /** The DM's own words on what this district should be like. */
+  brief: z.string().default(''),
 });
 export type DistrictSpec = z.infer<typeof DistrictSpecSchema>;
 

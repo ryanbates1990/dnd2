@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CITY_SPEC_KEYS, type CitySpec, type CitySpecKey, type HexDto } from '@dnd/shared';
 import type { CityJobResponse, GenerationClient } from '../api';
-import { PromptPanel } from './PromptPanel';
+import { QueuedJob } from './QueuedJob';
 import { SpecEditor } from './SpecEditor';
 
 interface Props {
@@ -9,6 +9,10 @@ interface Props {
   /** Other hexes of the same map that make up the city's footprint. */
   extraHexIds?: number[];
   client: GenerationClient;
+  /** Switch the tools to the Queue tab. */
+  onOpenQueue: () => void;
+  /** Called once a job is queued, so lists can refresh. */
+  onQueued?: () => void;
   /** Called with the new city map's id after a successful import. */
   onImported: (mapId: number) => void;
 }
@@ -22,13 +26,21 @@ type Stage =
 const ROLLABLE = CITY_SPEC_KEYS.filter((k) => k !== 'storySeedIds');
 
 /**
- * Generate a city on a hex. "Quick town" rolls everything and goes straight to the prompt;
+ * Generate a city on a hex. "Quick town" rolls everything and queues it straight away;
  * "Plan city…" lets the DM pin and reroll fields first.
  */
-export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Props) {
+export function CityGenerator({
+  hex,
+  extraHexIds = [],
+  client,
+  onOpenQueue,
+  onQueued,
+  onImported,
+}: Props) {
   const [stage, setStage] = useState<Stage>({ name: 'idle' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expand, setExpand] = useState(false);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -44,15 +56,27 @@ export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Pro
 
   const makePrompt = (spec: CitySpec) =>
     run(async () => {
-      const job = await client.createCityJob({ hexId: hex.id, extraHexIds, spec });
+      const job = await client.createCityJob({
+        hexId: hex.id,
+        extraHexIds,
+        spec,
+        expand: expand ? 'next-level' : 'none',
+      });
       setStage({ name: 'prompt', spec, job });
+      onQueued?.();
     });
 
   const quick = () =>
     run(async () => {
       const spec = await client.rollSpec({ hexId: hex.id });
-      const job = await client.createCityJob({ hexId: hex.id, extraHexIds, spec });
+      const job = await client.createCityJob({
+        hexId: hex.id,
+        extraHexIds,
+        spec,
+        expand: expand ? 'next-level' : 'none',
+      });
       setStage({ name: 'prompt', spec, job });
+      onQueued?.();
     });
 
   const plan = () =>
@@ -69,6 +93,10 @@ export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Pro
           Footprint: {extraHexIds.length + 1} hex{extraHexIds.length > 0 ? 'es' : ''}. Shift-click
           neighbouring hexes to make it bigger.
         </p>
+        <label className="toggle">
+          <input type="checkbox" checked={expand} onChange={(e) => setExpand(e.target.checked)} />
+          Queue every district once the city is imported
+        </label>
         <div className="row">
           <button onClick={quick} disabled={busy}>
             Quick town
@@ -103,6 +131,10 @@ export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Pro
             {error}
           </p>
         )}
+        <label className="toggle">
+          <input type="checkbox" checked={expand} onChange={(e) => setExpand(e.target.checked)} />
+          Queue every district once the city is imported
+        </label>
         <div className="row">
           <button onClick={() => reroll(spec, unpinned)} disabled={busy || unpinned.length === 0}>
             Reroll unpinned
@@ -111,7 +143,7 @@ export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Pro
             onClick={() => makePrompt(spec)}
             disabled={busy || !spec.name.trim() || !spec.hook.trim()}
           >
-            Create prompt
+            Generate
           </button>
           <button className="link" onClick={() => setStage({ name: 'idle' })}>
             Cancel
@@ -126,19 +158,18 @@ export function CityGenerator({ hex, extraHexIds = [], client, onImported }: Pro
     <section className="generator">
       <h3>{spec.name}</h3>
       <p className="muted">{spec.hook}</p>
-      <PromptPanel
+      <QueuedJob
+        jobId={job.job.id}
         prompt={job.prompt}
+        onOpenQueue={onOpenQueue}
         onImport={async (text) => {
           const { mapId } = await client.submitResult(job.job.id, text);
           onImported(mapId);
         }}
       />
       <div className="row">
-        <button className="link" onClick={() => setStage({ name: 'planning', spec })}>
-          ◂ Back to plan
-        </button>
         <button className="link" onClick={() => setStage({ name: 'idle' })}>
-          Cancel
+          Done
         </button>
       </div>
     </section>

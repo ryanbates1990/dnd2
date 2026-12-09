@@ -1,11 +1,16 @@
 import { z } from 'zod';
-import { CITY_SPEC_KEYS, CitySpecInputSchema, CitySpecSchema } from './city-spec';
+import {
+  CITY_SPEC_KEYS,
+  CitySpecInputSchema,
+  CitySpecSchema,
+  DistrictSpecSchema,
+} from './city-spec';
 
 // ---- Generation jobs: request and response shapes ----
 
 export const JOB_KINDS = ['city_overview', 'district'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
-export const JOB_STATUSES = ['pending', 'imported', 'failed'] as const;
+export const JOB_STATUSES = ['pending', 'imported', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 const seed = z.number().int().min(0).max(0x7fffffff).optional();
@@ -23,17 +28,33 @@ export const RerollSpecRequestSchema = z.object({
   seed,
 });
 
+/**
+ * What an import does after it lands. `none` leaves the next level for the DM to open (the
+ * default: generation is lazy); `next-level` queues a job for each child the result defines.
+ */
+export const EXPAND_MODES = ['none', 'next-level'] as const;
+export type ExpandMode = (typeof EXPAND_MODES)[number];
+
 export const CreateCityJobRequestSchema = z.object({
   hexId: z.number().int(),
+  expand: z.enum(EXPAND_MODES).default('none'),
   /** Further hexes of the same parent map that make up the city's footprint. */
   extraHexIds: z.array(z.number().int()).optional(),
   spec: CitySpecSchema,
 });
 
+/**
+ * What the DM can change about a district before generating it. The name is not here: the
+ * import matches the result to the district by name.
+ */
+export const DistrictOverridesSchema = DistrictSpecSchema.omit({ name: true }).partial();
+export type DistrictOverrides = z.infer<typeof DistrictOverridesSchema>;
+
 export const CreateDistrictJobRequestSchema = z.object({
   /** The imported city overview job this district belongs to. */
   parentJobId: z.number().int(),
   districtIndex: z.number().int().min(0),
+  overrides: DistrictOverridesSchema.optional(),
 });
 
 /** What the DM pastes back: raw model text, or JSON that was already parsed. */
@@ -49,16 +70,29 @@ export const SubmitResultRequestSchema = z
 export interface JobDto {
   id: number;
   kind: JobKind;
+  /** What it generates, for lists: the city's name, or the district and its city. */
+  title: string;
   status: JobStatus;
   /** City job: the hex the city goes on. District job: the anchor hex it opens from. */
   hexId: number | null;
   parentJobId: number | null;
   promptVersion: string | null;
   createdAt: string;
+  /** Results submitted and rejected so far. */
+  attempts: number;
+  /** Why the latest result was rejected, if it was. */
+  lastError: string | null;
 }
 
 export interface JobDetailDto extends JobDto {
   prompt: string;
+}
+
+/** What `POST /jobs/:id/result` and the queue ingest report for one job. */
+export interface SubmitResultDto {
+  mapId: number;
+  /** Jobs the import queued next (e.g. one per district when the city asked to expand). */
+  children: JobDto[];
 }
 
 // ---- Districts of a generated city ----
@@ -72,6 +106,10 @@ export interface DistrictDto {
   character: string;
   affluence: string;
   density: string;
+  /** The spec's flavour for it, so a form can start from the current values. */
+  themes: string[];
+  landmarks: string[];
+  brief: string;
   /** What the city overview said about it. */
   summary: string;
   /** The hex on the city map that opens this district. */
