@@ -13,7 +13,8 @@ import {
 
 /**
  * Builds the text a model is given for one job. The craft (rules, output shape, example) lives
- * with each skill, in `.claude/skills/<skill>/template.md` + `example.json`; this file only supplies
+ * with each skill, in `.claude/skills/<skill>/template.md` + `example.json` (plus the shared
+ * `.claude/skills/gen-style.md`, filled into `{{style}}`); this file only supplies
  * the per-job context. Bump `version` below when a change would alter what the model is asked for,
  * so stored jobs say which prompt produced them. Jobs keep their own copy of the prompt text, and
  * git history keeps old templates.
@@ -26,19 +27,26 @@ export const SKILLS_DIR = resolve(
 
 export const PROMPTS = {
   city_overview: {
-    version: 'city-overview@2',
+    version: 'city-overview@3',
     skill: 'gen-city-overview',
     template: 'gen-city-overview/template.md',
     example: 'gen-city-overview/example.json',
   },
   district: {
-    version: 'district@5',
+    version: 'district@6',
     skill: 'gen-district',
     template: 'gen-district/template.md',
     example: 'gen-district/example.json',
   },
 } as const;
 export type PromptKind = keyof typeof PROMPTS;
+
+/**
+ * Shared writing guidance (length, structure and tone of descriptions), distilled from the DM's
+ * own notes. Filled into each template's `{{style}}` slot; editing it changes every prompt, so
+ * bump every version above.
+ */
+export const STYLE_GUIDE = 'gen-style.md';
 
 /** What both passes tile their maps with when a cell isn't listed. Matches `importCity`. */
 const FILL_TERRAIN: Terrain = 'street';
@@ -173,8 +181,10 @@ const DENSITY_HINT: Record<Density, string> = {
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /**
- * How much the model is asked to write. Replies are pasted by hand mid-session, so these are kept
- * small: a district fills in the detail, so the overview only sketches.
+ * How many cells and points of interest the model is asked for. Counts are kept small so the
+ * richer descriptions `gen-style.md` asks for (2–4 sentences per point of interest, one line per
+ * cell note) still make a reply of a few thousand tokens at most. A district fills in the detail,
+ * so the overview only sketches.
  */
 export const budget = {
   /** Overview: a few cells per district (anchor, landmark, gate or water), regardless of grid size. */
@@ -203,6 +213,7 @@ const common = (width: number, height: number, cells: number, pois: number) => (
   fillTerrain: FILL_TERRAIN,
   terrains: TERRAINS.map((t) => `\`${t}\``).join(', '),
   poiKinds: POI_KINDS.map((k) => `\`${k}\``).join(', '),
+  style: readAsset(STYLE_GUIDE),
 });
 
 const example = (file: string) => JSON.stringify(JSON.parse(readAsset(file)), null, 2);

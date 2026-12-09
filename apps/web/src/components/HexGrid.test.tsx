@@ -78,11 +78,28 @@ describe('HexGrid', () => {
       expect(container.querySelectorAll('.hex.group-hover')).toHaveLength(2);
     });
 
-    it('enters the whole footprint on a single click of any member', async () => {
+    it('selects the whole footprint on a single click of any member, without entering', async () => {
       const { container, onEnter, onSelect } = setup({ hexes: region, mapKind: 'region' });
       await userEvent.click(container.querySelectorAll('polygon')[2]!);
+      expect(onSelect).toHaveBeenCalledWith(2);
+      expect(onEnter).not.toHaveBeenCalled();
+    });
+
+    it('enters the footprint on a double click of any member', async () => {
+      const { container, onEnter, onSelect } = setup({ hexes: region, mapKind: 'region' });
+      await userEvent.dblClick(container.querySelectorAll('polygon')[2]!);
+      expect(onEnter).toHaveBeenCalledTimes(1);
       expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ childMapId: 9 }));
-      expect(onSelect).not.toHaveBeenCalled();
+      // The clicks before the double click only select the same footprint.
+      expect(new Set(onSelect.mock.calls.map((c) => c[0]))).toEqual(new Set([2]));
+    });
+
+    it('does not enter plain terrain on a double click, or while shift-picking', async () => {
+      const onTogglePick = vi.fn();
+      const { container, onEnter } = setup({ hexes: region, mapKind: 'region', onTogglePick });
+      await userEvent.dblClick(container.querySelectorAll('polygon')[0]!);
+      fireEvent.doubleClick(container.querySelectorAll('polygon')[1]!, { shiftKey: true });
+      expect(onEnter).not.toHaveBeenCalled();
     });
 
     it('selects plain terrain, and shift-click picks it for a bigger footprint', async () => {
@@ -96,7 +113,7 @@ describe('HexGrid', () => {
     });
   });
 
-  it('groups city hexes by district and enters via the generated anchor', async () => {
+  it('groups city hexes by district: click selects via the anchor, double click enters', async () => {
     const city = [
       makeHex({ id: 1, q: 0, r: 0, district: 'Docks' }),
       makeHex({ id: 2, q: 1, r: 0, district: 'Docks', childMapId: 5 }),
@@ -104,24 +121,56 @@ describe('HexGrid', () => {
     ];
     const { container, onEnter, onSelect } = setup({ hexes: city, mapKind: 'city' });
     await userEvent.click(container.querySelectorAll('polygon')[0]!);
+    expect(onSelect).toHaveBeenCalledWith(2);
+    expect(onEnter).not.toHaveBeenCalled();
+    await userEvent.dblClick(container.querySelectorAll('polygon')[0]!);
     expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
     // An ungenerated district can't be entered yet; it is selected so it can be generated.
-    await userEvent.click(container.querySelectorAll('polygon')[2]!);
-    expect(onSelect).toHaveBeenCalledWith(3);
+    onEnter.mockClear();
+    await userEvent.dblClick(container.querySelectorAll('polygon')[2]!);
+    expect(onSelect).toHaveBeenLastCalledWith(3);
+    expect(onEnter).not.toHaveBeenCalled();
   });
 
-  it('shows city dots on the world map, and enters any world hex', async () => {
+  it('shows city dots on the world map; click selects a world hex, double click enters', async () => {
     const world = [
       makeHex({
         id: 1,
         cities: [{ id: 4, name: 'Brindlemark', dx: 0, dy: 0 }],
         childMapId: 8,
       }),
+      makeHex({ id: 2, q: 1, r: 0 }),
     ];
-    const { container, onEnter } = setup({ hexes: world, mapKind: 'world' });
+    const { container, onEnter, onSelect } = setup({ hexes: world, mapKind: 'world' });
     expect(screen.getByText('Brindlemark')).toBeInTheDocument();
     await userEvent.click(container.querySelector('polygon')!);
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(onEnter).not.toHaveBeenCalled();
+    await userEvent.dblClick(container.querySelector('polygon')!);
     expect(onEnter).toHaveBeenCalledTimes(1);
+    // Unexplored world hexes can be entered too (the app makes a region on demand).
+    await userEvent.dblClick(container.querySelectorAll('polygon')[1]!);
+    expect(onEnter).toHaveBeenLastCalledWith(expect.objectContaining({ id: 2 }));
+  });
+
+  it('shift-click on a world hex picks it instead of selecting', () => {
+    const onTogglePick = vi.fn();
+    const { container, onSelect } = setup({
+      hexes: [makeHex({ id: 1 })],
+      mapKind: 'world',
+      onTogglePick,
+    });
+    fireEvent.click(container.querySelector('polygon')!, { shiftKey: true });
+    expect(onTogglePick).toHaveBeenCalledWith(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('never lets a player enter a hex still under fog', async () => {
+    const fogged = [makeHex({ id: 1, revealed: false, childMapId: 9, label: 'Crypt' })];
+    const { container, onEnter, onSelect } = setup({ hexes: fogged, playerView: true });
+    await userEvent.dblClick(container.querySelector('polygon')!);
+    expect(onEnter).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('lets the DM hide fog entirely, but not the players', () => {
@@ -142,8 +191,11 @@ describe('HexGrid', () => {
   });
 
   it('enters a hex with a child map on double-click, and ignores others', async () => {
-    const { onEnter } = setup();
+    const { onEnter, onSelect } = setup();
+    await userEvent.click(screen.getByText('Town'));
+    expect(onEnter).not.toHaveBeenCalled();
     await userEvent.dblClick(screen.getByText('Town'));
+    expect(onSelect).toHaveBeenCalledWith(3);
     expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 3, childMapId: 9 }));
     onEnter.mockClear();
     await userEvent.dblClick(screen.getByText('Open Field'));

@@ -20,4 +20,18 @@ describe('ui store', () => {
     useUi.getState().setMap(2);
     expect(useUi.getState().toolsTab).toBe('queue');
   });
+
+  it('expands the info sidebar, and keeps it expanded across selections and maps', () => {
+    useUi.setState({ infoExpanded: false });
+    useUi.getState().toggleInfoExpanded();
+    expect(useUi.getState().infoExpanded).toBe(true);
+    useUi.getState().selectHex(4);
+    useUi.getState().setMap(2);
+    useUi.getState().setPlayerView(true);
+    expect(useUi.getState().infoExpanded).toBe(true);
+    useUi.getState().toggleInfoExpanded();
+    expect(useUi.getState().infoExpanded).toBe(false);
+    useUi.getState().setInfoExpanded(true);
+    expect(useUi.getState().infoExpanded).toBe(true);
+  });
 });

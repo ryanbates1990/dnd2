@@ -14,7 +14,11 @@ interface UiState {
   showFog: boolean;
   /** Which tab of the right-hand tools is open. */
   toolsTab: ToolTab;
+  /** The info sidebar widened for reading. Kept across selections and maps. */
+  infoExpanded: boolean;
   setToolsTab: (tab: ToolTab) => void;
+  setInfoExpanded: (v: boolean) => void;
+  toggleInfoExpanded: () => void;
   setMap: (id: number) => void;
   selectHex: (id: number | null) => void;
   togglePick: (id: number) => void;
@@ -29,7 +33,10 @@ export const useUi = create<UiState>((set) => ({
   playerView: false,
   showFog: false,
   toolsTab: 'generate',
+  infoExpanded: false,
   setToolsTab: (toolsTab) => set({ toolsTab }),
+  setInfoExpanded: (infoExpanded) => set({ infoExpanded }),
+  toggleInfoExpanded: () => set((s) => ({ infoExpanded: !s.infoExpanded })),
   setMap: (mapId) => set({ mapId, selectedHexId: null, pickedHexIds: [] }),
   selectHex: (selectedHexId) => set({ selectedHexId, pickedHexIds: [] }),
   togglePick: (id) =>

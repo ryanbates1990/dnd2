@@ -90,19 +90,31 @@ export function HexGrid({
 
   const isHidden = (h: HexDto) => playerView && !h.revealed;
 
+  /** The members of the footprint `h` belongs to, and the one that opens it (if generated). */
+  const footprintOf = (h: HexDto) => {
+    const key = useGroups ? groupKey(h, mapKind) : null;
+    if (!key) return null;
+    const members: HexDto[] = groups.get(key) ?? [h];
+    return { members, entry: members.find((m) => m.childMapId != null) ?? null };
+  };
+
+  // A single click only selects (the sidebar shows it); a double click drills in. The two clicks
+  // that precede a double click just select the same thing twice.
   const click = (h: HexDto, shift: boolean) => {
     if (isHidden(h)) return;
     if (leaf) return onSelect(h.id);
-    const key = useGroups ? groupKey(h, mapKind) : null;
-    if (shift && onTogglePick && !key) return onTogglePick(h.id);
-    if (mapKind === 'world') return onEnter(h);
-    if (key) {
-      const members: HexDto[] = groups.get(key) ?? [h];
-      // The member that opens the footprint; a district that isn't generated yet has none.
-      const entry = members.find((m) => m.childMapId != null);
-      return entry ? onEnter(entry) : onSelect(members[0]!.id);
-    }
-    onSelect(h.id);
+    const fp = footprintOf(h);
+    if (shift && onTogglePick && !fp) return onTogglePick(h.id);
+    // A footprint is selected as a whole, through the member that opens it.
+    onSelect(fp ? (fp.entry ?? fp.members[0]!).id : h.id);
+  };
+
+  const doubleClick = (h: HexDto, shift: boolean) => {
+    if (isHidden(h) || shift) return;
+    const fp = footprintOf(h);
+    if (fp) return fp.entry && onEnter(fp.entry);
+    // Any world hex can be entered: an unexplored one gets a region on demand.
+    if (mapKind === 'world' || h.childMapId != null) onEnter(h);
   };
 
   const groupLabels = [...groups.entries()]
@@ -137,7 +149,7 @@ export function HexGrid({
             key={h.id}
             className={`hex${h.id === selectedId ? ' selected' : ''}${hovered ? ' group-hover' : ''}${picked ? ' picked' : ''}`}
             onClick={(e) => click(h, e.shiftKey)}
-            onDoubleClick={() => leaf && !hidden && h.childMapId != null && onEnter(h)}
+            onDoubleClick={(e) => doubleClick(h, e.shiftKey)}
             onMouseEnter={() => setHoverKey(key)}
             onMouseLeave={() => setHoverKey(null)}
             style={{ cursor: hidden ? 'default' : 'pointer' }}

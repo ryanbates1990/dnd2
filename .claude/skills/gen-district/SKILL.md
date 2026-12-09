@@ -8,7 +8,10 @@ description: Generate the interior hex map of one district of a settlement for t
 Craft for the `district` job kind. The rules, output shape and example live beside this file:
 
 - `template.md`: the prompt the server renders for each job. **This is where generation quality is tuned.**
-- `example.json`: a valid reply, embedded in every prompt. Must stay valid against `DistrictImportSchema` (a test checks).
+- `example.json`: a valid reply, embedded in every prompt. Must stay valid against `DistrictImportSchema` (a test checks). Its descriptions model the house style, so keep them as rich as the style guide asks.
+- `../gen-style.md`: the shared style guide (length, structure and tone of descriptions, distilled from the DM's own notes), filled into the template's `{{style}}` slot. Shared with gen-city-overview.
+
+The bar for descriptions: a point of interest gets 2–4 read-aloud sentences (what you see plus a smell or sound, a named keeper with a look and a mannerism, one usable detail or hook); secrets stay in `poi.secret` / `dmNotes`.
 
 ## Running a job
 

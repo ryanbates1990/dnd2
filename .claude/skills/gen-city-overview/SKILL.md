@@ -8,7 +8,10 @@ description: Generate the overview map of a settlement (district layout, anchors
 Craft for the `city_overview` job kind. The rules, output shape and example live beside this file:
 
 - `template.md`: the prompt the server renders for each job. **This is where generation quality is tuned.** Slots like `{{width}}` are filled per job by `apps/server/src/prompts.ts`.
-- `example.json`: a valid reply, embedded in every prompt. Must stay valid against `CityOverviewImportSchema` (a test checks).
+- `example.json`: a valid reply, embedded in every prompt. Must stay valid against `CityOverviewImportSchema` (a test checks). Its descriptions model the house style, so keep them as rich as the style guide asks.
+- `../gen-style.md`: the shared style guide (length, structure and tone of descriptions, distilled from the DM's own notes), filled into the template's `{{style}}` slot. Shared with gen-district.
+
+The bar for descriptions: summaries are 2–3 sentences a DM can read as the party arrives (a smell or sound first, who is here, the tension); landmarks lead with what stands out from a distance. Secrets stay in `poi.secret` / `dmNotes`.
 
 ## Running a job
 

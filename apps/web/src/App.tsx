@@ -28,6 +28,8 @@ export function App() {
     setShowFog,
     toolsTab,
     setToolsTab,
+    infoExpanded,
+    toggleInfoExpanded,
   } = useUi();
 
   const root = useQuery({ queryKey: ['root'], queryFn: api.rootMapId });
@@ -45,6 +47,14 @@ export function App() {
     queryFn: () => api.getDistricts(currentId!),
     enabled: currentId != null && map.data?.map.kind === 'city',
     retry: false,
+  });
+
+  // What the selected hex opens, so the sidebar can describe it (shares the cache with entering).
+  const selectedChildId = map.data?.hexes.find((h) => h.id === selectedHexId)?.childMapId ?? null;
+  const opens = useQuery({
+    queryKey: ['map', selectedChildId],
+    queryFn: () => api.getMap(selectedChildId!),
+    enabled: selectedChildId != null,
   });
 
   const patch = useMutation({
@@ -196,15 +206,24 @@ export function App() {
           </label>
         )}
       </header>
-      <main className={playerView ? 'no-tools' : ''}>
+      <main
+        className={[playerView && 'no-tools', infoExpanded && 'info-expanded']
+          .filter(Boolean)
+          .join(' ')}
+      >
         <InfoSidebar
           map={info}
           hex={selected}
           district={district}
+          opens={opens.data?.map ?? null}
           playerView={playerView}
           onPatch={(id, p) => patch.mutate({ id, patch: p })}
           onEnter={(h) => void enter(h)}
+          // The DM can open any world hex: an unexplored one gets a region on demand.
+          canEnter={(h) => h.childMapId != null || (info.kind === 'world' && !playerView)}
           onGenerate={canGenerateHere ? () => setToolsTab('generate') : undefined}
+          expanded={infoExpanded}
+          onToggleExpanded={toggleInfoExpanded}
         />
         <section className="map">
           <HexGrid

@@ -1,6 +1,6 @@
 {
   "name": "Hollowford",
-  "summary": "A river town whose ferry guild controls every crossing. Tension: the guild has raised tolls twice this year.",
+  "summary": "A muddy river town you hear before you see: ferry bells clanging on the hour and boatmen cursing at the crossing. The ferry guild owns every crossing, and it has raised the tolls twice this year. Carters queue at the landing grumbling, and the families on the hill pretend not to notice.",
   "width": 10,
   "height": 8,
   "hexes": [
@@ -10,12 +10,12 @@
       "terrain": "plaza",
       "label": "Ferry Square",
       "district": "The Landing",
-      "notes": "Ferry bells ring on the hour.",
+      "notes": "Ferry bells ring on the hour; the square smells of wet rope.",
       "poi": {
         "kind": "guild",
         "name": "Ferrymen's Hall",
-        "description": "Stout stone hall where tolls are set and disputes judged.",
-        "secret": "The guildmaster skims a tenth of every toll."
+        "description": "A squat stone hall with a brass bell on the roof that you can see from anywhere in the lower town. Inside, a chalkboard of tolls has been rubbed out and rewritten so often the numbers are ghosts. Guildmaster Odo Venn hears disputes from a high chair, tapping his rings on the armrest while he waits for you to finish.",
+        "secret": "Venn skims a tenth of every toll into a strongbox under the bell platform. His clerk keeps a second ledger and is looking for someone to sell it to."
       }
     },
     {
@@ -27,7 +27,7 @@
       "poi": {
         "kind": "tavern",
         "name": "The Brass Lantern",
-        "description": "Quiet, expensive, favoured by the families who own the hill."
+        "description": "Its lantern-lit windows glow over the river at night. Inside it is quiet, warm and expensive: a harpist, polished brass and wine at a silver a glass. The families who own the hill drink here and watch strangers over their cups."
       }
     },
     { "col": 5, "row": 5, "terrain": "wall", "label": "Old Gate", "district": "The Landing" }
@@ -35,12 +35,12 @@
   "districts": [
     {
       "name": "The Landing",
-      "summary": "Docks, warehouses and the ferry guild's seat.",
+      "summary": "Tar, wet timber and shouting: docks, warehouses and the ferry guild's hall, all crowded onto the mud. Porters work for whoever pays today, and the guild's men in blue sashes watch who pays the toll.",
       "anchor": { "col": 2, "row": 3 }
     },
     {
       "name": "Hilltop Row",
-      "summary": "Where the wealthy families live above the river smell.",
+      "summary": "Clean steps climb out of the river smell to whitewashed townhouses with locked gates and bored doormen. The old families live here, and they want the tolls to keep rising.",
       "anchor": { "col": 7, "row": 2 }
     }
   ]

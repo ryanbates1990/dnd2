@@ -113,7 +113,7 @@ describe('city overview jobs', () => {
     expect(created.body.job).toMatchObject({
       kind: 'city_overview',
       status: 'pending',
-      promptVersion: 'city-overview@2',
+      promptVersion: 'city-overview@3',
     });
 
     const jobId = created.body.job.id;
@@ -283,7 +283,7 @@ describe('district jobs', () => {
     expect(body.prompt).toContain('- Sea Gate (wall)');
     expect(body.prompt).not.toContain('The guild fixes prices.');
     expect(body.prompt).not.toContain('Elsewhere'); // another district's feature
-    expect(body.job.promptVersion).toBe('district@5');
+    expect(body.job.promptVersion).toBe('district@6');
   });
 
   it("applies the DM's overrides to this job only, and puts landmarks and brief in the prompt", async () => {

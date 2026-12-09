@@ -1,5 +1,5 @@
 {
-  "summary": "Cramped lanes behind the docks, loud by day and watchful by night.",
+  "summary": "You smell the fish guts and tar before you see the lanes behind the docks, strung with drying nets and shouting at each other from every window. Dockhands, net-menders and their kids live stacked on top of one another. By night the shouting stops and doors stay shut.",
   "width": 8,
   "height": 6,
   "hexes": [
@@ -8,12 +8,13 @@
       "row": 2,
       "terrain": "plaza",
       "label": "Net Market",
-      "notes": "Fishwives shout prices over each other.",
+      "notes": "Fishwives shout prices over each other across slick cobbles.",
+      "dmNotes": "Locals say a knot hung over a door keeps the river spirits out. The smugglers now use the knots to mark safe houses.",
       "poi": {
         "kind": "shop",
         "name": "Marra's Net & Twine",
-        "description": "Marra, broad-shouldered and sharp-tongued, mends nets and hears everything.",
-        "secret": "Marra passes messages for smugglers in the knots of her nets."
+        "description": "A lean-to stall buried under coils of hemp that reek of tar and old brine. Marra, broad-shouldered with forearms like hawsers, mends a net without looking at it and greets you with \"Buying, or just blocking my light?\" A slate behind her reads: nets mended, 2 cp a fathom, no credit, no exceptions.",
+        "secret": "Marra passes messages for the river smugglers in the knots of her nets. A sharp-eyed character who studies a finished net can spot the same knot pattern on the door of a nearby warehouse."
       }
     },
     {
@@ -24,9 +25,14 @@
       "poi": {
         "kind": "tavern",
         "name": "The Drowned Rat",
-        "description": "A low taproom where dockhands drink away their wages."
+        "description": "Low beams, a sawdust floor and a stuffed rat in a bottle above the bar. Old Tobin Wick, one ear missing and proud of it, pours a sour ale at 3 cp and tells anyone who will listen how he lost the ear. Dockhands drink away their wages at long tables while two dice games argue in the corner."
       }
     },
-    { "col": 0, "row": 5, "terrain": "water", "notes": "The river's edge, slick with weed." }
+    {
+      "col": 0,
+      "row": 5,
+      "terrain": "water",
+      "notes": "The river's edge, slick with weed and gull droppings."
+    }
   ]
 }

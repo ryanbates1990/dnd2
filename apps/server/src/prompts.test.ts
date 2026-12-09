@@ -43,7 +43,7 @@ describe('buildCityOverviewPrompt', () => {
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
     expect(built).toMatchObject({
       kind: 'city_overview',
-      version: 'city-overview@2',
+      version: 'city-overview@3',
       width: SIZE_CONFIG.city.width,
       height: SIZE_CONFIG.city.height,
     });
@@ -86,7 +86,7 @@ describe('buildDistrictPrompt', () => {
       neighbourSummaries: { [other.name]: 'Fine townhouses.' },
     });
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
-    expect(built).toMatchObject({ kind: 'district', version: 'district@5', ...DISTRICT_GRID.city });
+    expect(built).toMatchObject({ kind: 'district', version: 'district@6', ...DISTRICT_GRID.city });
     expect(built.prompt).toContain(`**${target.name}** (${target.character} district)`);
     expect(built.prompt).toContain('Salt-stained lanes by the water.');
     expect(built.prompt).toContain(`${other.name}`);
@@ -192,6 +192,14 @@ describe('output budget', () => {
       expect(p).toMatch(/never more than \d+/);
       expect(p).toContain(`${LABEL_MAX} characters or fewer`);
       expect(p).toContain(ADJACENCY.trim());
+    }
+  });
+
+  it('includes the shared style guide in both prompts, before the output section', () => {
+    const spec2 = rollCitySpec({ size: 'town' }, 2);
+    for (const p of [buildCityOverviewPrompt(spec2).prompt, buildDistrictPrompt(spec2, 0).prompt]) {
+      expect(p).toContain('## How to write descriptions');
+      expect(p.indexOf('## How to write descriptions')).toBeLessThan(p.indexOf('## Output'));
     }
   });
 

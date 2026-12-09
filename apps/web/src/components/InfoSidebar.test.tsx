@@ -40,6 +40,35 @@ describe('InfoSidebar', () => {
     expect(screen.getByText(/select a hex/i)).toBeInTheDocument();
   });
 
+  it('leads with the map a selected hex opens', () => {
+    const city = makeMap({
+      id: 77,
+      name: 'Coldcrest',
+      kind: 'city',
+      summary: 'A walled stronghold.',
+    });
+    setup({ hex: makeHex({ childMapId: 77, revealed: true }), opens: city });
+    expect(screen.getByRole('heading', { name: 'Coldcrest' })).toBeInTheDocument();
+    expect(screen.getByText('A walled stronghold.')).toBeInTheDocument();
+  });
+
+  it('ignores an opened map that does not belong to the selected hex', () => {
+    const other = makeMap({ id: 78, name: 'Elsewhere', kind: 'city' });
+    setup({ hex: makeHex({ childMapId: 77, revealed: true }), opens: other });
+    expect(screen.queryByRole('heading', { name: 'Elsewhere' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a map summary from players even when the hex opens it', () => {
+    const city = makeMap({
+      id: 77,
+      name: 'Coldcrest',
+      kind: 'city',
+      summary: 'A walled stronghold.',
+    });
+    setup({ hex: makeHex({ childMapId: 77, revealed: true }), opens: city, playerView: true });
+    expect(screen.queryByText('A walled stronghold.')).not.toBeInTheDocument();
+  });
+
   it('renders the selected hex as formatted markdown, with the DM secret for the DM', () => {
     setup();
     expect(screen.getByRole('heading', { name: 'Dry Fountain' })).toBeInTheDocument();
@@ -126,5 +155,80 @@ describe('InfoSidebar', () => {
   it('has no Generate button without a handler', () => {
     setup({ onGenerate: undefined });
     expect(screen.queryByRole('button', { name: /generate/i })).not.toBeInTheDocument();
+  });
+  it('offers Enter only when the caller says the hex can be entered', () => {
+    setup({ hex: makeHex({ id: 2 }), canEnter: () => true });
+    expect(screen.getByRole('button', { name: /enter/i })).toBeInTheDocument();
+  });
+
+  it('has no Enter button for a hex without a child map by default', () => {
+    setup({ hex: makeHex({ id: 2 }) });
+    expect(screen.queryByRole('button', { name: /enter/i })).not.toBeInTheDocument();
+  });
+
+  describe('expanding', () => {
+    it('toggles from its button, which says which way it goes', async () => {
+      const onToggleExpanded = vi.fn();
+      const { rerender } = render(
+        <InfoSidebar
+          map={map}
+          hex={hex}
+          district={null}
+          playerView={false}
+          onPatch={vi.fn()}
+          onEnter={vi.fn()}
+          onToggleExpanded={onToggleExpanded}
+        />,
+      );
+      const button = screen.getByRole('button', { name: 'Expand sidebar' });
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      await userEvent.click(button);
+      // Exactly once: the header must not toggle it back.
+      expect(onToggleExpanded).toHaveBeenCalledTimes(1);
+      rerender(
+        <InfoSidebar
+          map={map}
+          hex={hex}
+          district={null}
+          playerView={false}
+          onPatch={vi.fn()}
+          onEnter={vi.fn()}
+          expanded
+          onToggleExpanded={onToggleExpanded}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(screen.getByRole('complementary', { name: 'Information' })).toHaveClass('expanded');
+    });
+
+    it('toggles from a click on the header', async () => {
+      const onToggleExpanded = vi.fn();
+      setup({ onToggleExpanded });
+      await userEvent.click(screen.getByText('Details'));
+      expect(onToggleExpanded).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not toggle from the action buttons or the text', async () => {
+      const onToggleExpanded = vi.fn();
+      const { onPatch, onEnter, onGenerate } = setup({ onToggleExpanded });
+      await userEvent.click(screen.getByRole('button', { name: 'Reveal' }));
+      await userEvent.click(screen.getByRole('button', { name: /enter/i }));
+      await userEvent.click(screen.getByRole('button', { name: /generate/i }));
+      await userEvent.click(screen.getByRole('heading', { name: 'Dry Fountain' }));
+      expect(onPatch).toHaveBeenCalled();
+      expect(onEnter).toHaveBeenCalled();
+      expect(onGenerate).toHaveBeenCalled();
+      expect(onToggleExpanded).not.toHaveBeenCalled();
+    });
+
+    it('can be expanded in player view too', async () => {
+      const onToggleExpanded = vi.fn();
+      setup({ playerView: true, onToggleExpanded });
+      await userEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+      expect(onToggleExpanded).toHaveBeenCalledTimes(1);
+    });
   });
 });
