@@ -44,8 +44,9 @@ describe('HexGrid', () => {
   });
 
   it('selects a hex on click', async () => {
-    const { onSelect } = setup();
-    await userEvent.click(screen.getByText('Town'));
+    // Labels are click-through (pointer-events: none), so the hex underneath takes the click.
+    const { container, onSelect } = setup();
+    await userEvent.click(container.querySelectorAll('polygon')[2]!);
     expect(onSelect).toHaveBeenCalledWith(3);
   });
 
@@ -191,14 +192,15 @@ describe('HexGrid', () => {
   });
 
   it('enters a hex with a child map on double-click, and ignores others', async () => {
-    const { onEnter, onSelect } = setup();
-    await userEvent.click(screen.getByText('Town'));
+    const { container, onEnter, onSelect } = setup();
+    const polygons = container.querySelectorAll('polygon');
+    await userEvent.click(polygons[2]!);
     expect(onEnter).not.toHaveBeenCalled();
-    await userEvent.dblClick(screen.getByText('Town'));
+    await userEvent.dblClick(polygons[2]!);
     expect(onSelect).toHaveBeenCalledWith(3);
     expect(onEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 3, childMapId: 9 }));
     onEnter.mockClear();
-    await userEvent.dblClick(screen.getByText('Open Field'));
+    await userEvent.dblClick(polygons[0]!);
     expect(onEnter).not.toHaveBeenCalled();
   });
 });

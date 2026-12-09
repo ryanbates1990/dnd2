@@ -86,13 +86,29 @@ describe('buildDistrictPrompt', () => {
       neighbourSummaries: { [other.name]: 'Fine townhouses.' },
     });
     expect(built.prompt).not.toMatch(/\{\{|\}\}/);
-    expect(built).toMatchObject({ kind: 'district', version: 'district@6', ...DISTRICT_GRID.city });
+    expect(built).toMatchObject({ kind: 'district', version: 'district@7', ...DISTRICT_GRID.city });
     expect(built.prompt).toContain(`**${target.name}** (${target.character} district)`);
     expect(built.prompt).toContain('Salt-stained lanes by the water.');
     expect(built.prompt).toContain(`${other.name}`);
     expect(built.prompt).toContain('Fine townhouses.');
     // The target is the subject, not a "do not map" neighbour.
     expect(built.prompt.split('do not map them')[1]).not.toContain(`**${target.name}**`);
+  });
+
+  it('takes the outline of the district on the city map when given a shape', () => {
+    const shape = [
+      { col: 1, row: 0 },
+      { col: 2, row: 0 },
+      { col: 4, row: 0 },
+      { col: 0, row: 1 },
+      { col: 1, row: 1 },
+    ];
+    const built = buildDistrictPrompt(spec, 0, { shape });
+    expect(built).toMatchObject({ width: 5, height: 2 });
+    expect(built.prompt).not.toMatch(/\{\{|\}\}/);
+    expect(built.prompt).toContain('5 cells');
+    expect(built.prompt).toContain('row 0: columns 1-2, 4');
+    expect(built.prompt).toContain('row 1: columns 0-1');
   });
 
   it('lists what the overview established, without secrets or coordinates', () => {

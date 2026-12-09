@@ -41,6 +41,22 @@ const POI_ICON: Record<string, string> = {
   other: '•',
 };
 
+/** Splits a label into at most two lines that fit inside a hex, breaking at the best space. */
+export function wrapLabel(label: string, maxLen = 11): string[] {
+  const text = label.trim();
+  if (text.length <= maxLen || !text.includes(' ')) return [text];
+  let best = -1;
+  for (let i = 0; i < text.length; i++) {
+    if (
+      text[i] === ' ' &&
+      (best === -1 || Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2))
+    ) {
+      best = i;
+    }
+  }
+  return [text.slice(0, best), text.slice(best + 1)];
+}
+
 interface Props {
   hexes: HexDto[];
   selectedId: number | null;
@@ -167,7 +183,7 @@ export function HexGrid({
               opacity={fogged && !hidden ? 0.85 : 1}
             />
             {!hidden && h.poi && (
-              <text x={c.x} y={c.y + 6} textAnchor="middle" fontSize={18}>
+              <text x={c.x} y={c.y + (h.label && !key ? -3 : 6)} textAnchor="middle" fontSize={18}>
                 {POI_ICON[h.poi.kind] ?? '•'}
               </text>
             )}
@@ -192,18 +208,31 @@ export function HexGrid({
                   </text>
                 </g>
               ))}
-            {!hidden && h.label && !key && (
-              <text
-                x={c.x}
-                y={c.y + size * 0.8}
-                textAnchor="middle"
-                fontSize={9}
-                className={`hex-label${fogged ? ' fogged' : ''}`}
-              >
-                {h.label}
-              </text>
-            )}
           </g>
+        );
+      })}
+      {/* Labels sit in their own top layer so neighbouring hexes can't paint over them. */}
+      {cells.map(({ h, c }) => {
+        if (!h.label || (useGroups && groupKey(h, mapKind))) return null;
+        const fogged = !h.revealed && (playerView || showFog);
+        if (fogged && playerView) return null;
+        const lines = wrapLabel(h.label);
+        const fontSize = size * 0.28;
+        const top = c.y + (h.poi ? size * 0.2 : -((lines.length - 1) * fontSize * 1.1) / 2 + 3);
+        return (
+          <text
+            key={`label-${h.id}`}
+            x={c.x}
+            textAnchor="middle"
+            fontSize={fontSize}
+            className={`hex-label${fogged ? ' fogged' : ''}`}
+          >
+            {lines.map((line, i) => (
+              <tspan key={i} x={c.x} y={top + i * fontSize * 1.1 + fontSize * 0.8}>
+                {line}
+              </tspan>
+            ))}
+          </text>
         );
       })}
       {groupLabels.map(({ key, mid, name }) => (

@@ -381,6 +381,8 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     extraParentHexIds?: number[];
     /** City maps: district of each cell, keyed `q,r`. */
     districtOf?: Map<string, string>;
+    /** Only these cells exist (a non-rectangular map). Default: the full width x height grid. */
+    cells?: { q: number; r: number }[];
     /** Terrain for hexes not listed in `hexes`. */
     fillTerrain: Terrain;
     hexes?: CityImport['hexes'];
@@ -403,7 +405,7 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
 
     const overrides = new Map((args.hexes ?? []).map((h) => [`${h.q},${h.r}`, h]));
     const rows: NewHexRow[] = [];
-    for (const { q, r } of rectangleGrid(args.width, args.height)) {
+    for (const { q, r } of args.cells ?? rectangleGrid(args.width, args.height)) {
       const o = overrides.get(`${q},${r}`);
       let entityId: number | null = null;
       if (o?.poi) {
@@ -784,16 +786,39 @@ export function createRepo(db: Db, options: RepoOptions = {}) {
     anchorHexId: number,
     name: string,
     district: DistrictImport,
+    /** The district's outline (normalised offset cells); without it the map is a full rectangle. */
+    shape?: { col: number; row: number }[],
   ): Promise<number | { error: string }> {
     const anchor = await getHexRow(worldId, anchorHexId);
     if (!anchor) return { error: `Hex ${anchorHexId} not found` };
     if (anchor.childMapId != null) return { error: 'Hex already has a child map' };
+    const cells = shape && shape.length > 0 ? shape.map(cellToAxial) : undefined;
+    if (cells) {
+      const inside = new Set(cells.map((c) => `${c.q},${c.r}`));
+      const outside = district.hexes.find((h) => {
+        const { q, r } = cellToAxial(h);
+        return !inside.has(`${q},${r}`);
+      });
+      if (outside) {
+        return {
+          error: `Cell (col ${outside.col}, row ${outside.row}) is outside the district's outline`,
+        };
+      }
+    }
+    const bounds =
+      shape && shape.length > 0
+        ? {
+            width: Math.max(...shape.map((c) => c.col)) + 1,
+            height: Math.max(...shape.map((c) => c.row)) + 1,
+          }
+        : null;
     const { result } = await history.mutate(worldId, `Generate district: ${name}`, (t) =>
       createMapIn(t, worldId, {
         name,
         kind: 'district',
-        width: district.width,
-        height: district.height,
+        width: bounds?.width ?? district.width,
+        height: bounds?.height ?? district.height,
+        cells,
         summary: district.summary,
         parentHexId: anchorHexId,
         fillTerrain: 'street',

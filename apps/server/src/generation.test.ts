@@ -283,7 +283,7 @@ describe('district jobs', () => {
     expect(body.prompt).toContain('- Sea Gate (wall)');
     expect(body.prompt).not.toContain('The guild fixes prices.');
     expect(body.prompt).not.toContain('Elsewhere'); // another district's feature
-    expect(body.job.promptVersion).toBe('district@6');
+    expect(body.job.promptVersion).toBe('district@7');
   });
 
   it("applies the DM's overrides to this job only, and puts landmarks and brief in the prompt", async () => {

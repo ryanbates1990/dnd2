@@ -33,7 +33,7 @@ export const PROMPTS = {
     example: 'gen-city-overview/example.json',
   },
   district: {
-    version: 'district@6',
+    version: 'district@7',
     skill: 'gen-district',
     template: 'gen-district/template.md',
     example: 'gen-district/example.json',
@@ -161,6 +161,34 @@ ${bullets(
 
 `;
 
+type Cell = { col: number; row: number };
+
+/** Bounding box of a normalised outline. */
+export const shapeBounds = (shape: Cell[]) => ({
+  width: Math.max(...shape.map((c) => c.col)) + 1,
+  height: Math.max(...shape.map((c) => c.row)) + 1,
+});
+
+/** The outline as per-row column ranges ("row 2: 1-5, 7"), so the model can't leave it. */
+const describeShape = (shape: Cell[]): string => {
+  const byRow = new Map<number, number[]>();
+  for (const c of shape) byRow.set(c.row, [...(byRow.get(c.row) ?? []), c.col]);
+  const lines = [...byRow.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([row, cols]) => {
+      const sorted = cols.sort((a, b) => a - b);
+      const ranges: string[] = [];
+      for (let i = 0; i < sorted.length;) {
+        let j = i;
+        while (sorted[j + 1] === sorted[j]! + 1) j++;
+        ranges.push(sorted[i] === sorted[j] ? `${sorted[i]}` : `${sorted[i]}-${sorted[j]}`);
+        i = j + 1;
+      }
+      return `  - row ${row}: columns ${ranges.join(', ')}`;
+    });
+  return `- The map is not a full rectangle: it has the outline this district has on the city map, ${shape.length} cells inside that box. Only the cells below exist, so never list a cell outside them, and spread the points of interest across the whole outline:\n${lines.join('\n')}\n`;
+};
+
 /** Longest label that still fits inside a hex at the map's label size. */
 export const LABEL_MAX = 18;
 
@@ -264,12 +292,15 @@ export function buildDistrictPrompt(
     neighbourSummaries?: Record<string, string>;
     /** What the overview already placed in this district: landmarks and features to stay true to. */
     established?: EstablishedFeature[];
+    /** The district's outline on the city map (normalised offset cells); the map takes this shape. */
+    shape?: Cell[];
   } = {},
 ): BuiltPrompt {
   const district = spec.districts[districtIndex];
   if (!district) throw new Error(`Spec has no district ${districtIndex}`);
   const def = PROMPTS.district;
-  const { width, height } = DISTRICT_GRID[spec.size];
+  const shape = ctx.shape && ctx.shape.length > 0 ? ctx.shape : null;
+  const { width, height } = shape ? shapeBounds(shape) : DISTRICT_GRID[spec.size];
 
   const others = spec.districts.filter((_, i) => i !== districtIndex);
   const neighbours =
@@ -285,10 +316,11 @@ export function buildDistrictPrompt(
   // Established features come on top of the district's own budget: counted inside it, a small
   // district (a hamlet's five landmarks against a target of four) would add nothing new.
   const known = Math.min(ctx.established?.length ?? 0, ESTABLISHED_MAX);
-  const base = budget.district(width, height);
+  const base = shape ? budget.district(shape.length, 1) : budget.district(width, height);
   const { cells, pois } = { cells: base.cells + known, pois: base.pois };
   const prompt = fill(readAsset(def.template), {
     ...common(width, height, cells, pois),
+    shape: shape ? describeShape(shape) : '',
     poiExtra: known > 0 ? ', new ones in addition to those already established above' : '',
     spec: describeSpec(spec),
     seeds: describeSeeds(ctx.seeds),

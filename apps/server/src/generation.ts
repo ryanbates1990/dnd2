@@ -11,6 +11,7 @@ import {
   type ExpandMode,
   type JobDto,
   type SubmitResultDto,
+  axialToOffset,
   parseModelJson,
   rerollCitySpec,
   rollCitySpec,
@@ -121,7 +122,10 @@ export function createGeneration(repo: Repo, queue?: Queue) {
       if (!parsed.success) return fail(422, 'Invalid district', parsed.error.issues);
       const name = spec.districts[Number(job.params.districtIndex)]?.name;
       if (!name) return fail(422, 'Job refers to a district the spec no longer has');
-      const mapId = await repo.importDistrict(worldId, job.hexId, name, parsed.data);
+      const shape = Array.isArray(job.params.shape)
+        ? (job.params.shape as { col: number; row: number }[])
+        : undefined;
+      const mapId = await repo.importDistrict(worldId, job.hexId, name, parsed.data, shape);
       if (typeof mapId === 'object') return fail(422, mapId.error);
       await repo.markJobImported(worldId, job.id, stored, { mapId });
       return { ok: true, mapId, children: [] };
@@ -220,7 +224,22 @@ export function createGeneration(repo: Repo, queue?: Queue) {
       if (!anchor) return fail(404, `Anchor hex for ${district.name} not found`);
       if (anchor.childMapId != null) return fail(409, `${district.name} already has a map`);
 
+      // The district map takes the outline the district has on the city map.
+      const city = await repo.getMapDetail(worldId, cityMapId);
+      const cityCells = (city?.hexes ?? [])
+        .filter((h) => h.district === district.name)
+        .map((h) => axialToOffset(h));
+      let shape: { col: number; row: number }[] | undefined;
+      if (cityCells.length > 0) {
+        const minCol = Math.min(...cityCells.map((c) => c.col));
+        // Shift rows by an even amount so odd rows stay odd (they sit half a cell right).
+        const minRow = Math.min(...cityCells.map((c) => c.row));
+        const rowShift = minRow - (minRow & 1);
+        shape = cityCells.map((c) => ({ col: c.col - minCol, row: c.row - rowShift }));
+      }
+
       const built = buildDistrictPrompt(spec, req.districtIndex, {
+        shape,
         seeds: await repo.getSeedTexts(worldId, spec.storySeedIds),
         overviewSummary: entry.summary,
         established: overview.hexes
@@ -238,7 +257,7 @@ export function createGeneration(repo: Repo, queue?: Queue) {
         kind: 'district',
         hexId: anchor.id,
         parentJobId: parent.id,
-        params: { spec, districtIndex: req.districtIndex, cityMapId },
+        params: { spec, districtIndex: req.districtIndex, cityMapId, shape },
         built,
       });
       return { ok: true, job, prompt: built.prompt, width: built.width, height: built.height };
